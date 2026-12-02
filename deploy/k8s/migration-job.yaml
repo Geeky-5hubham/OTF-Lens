@@ -1,0 +1,58 @@
+# One-shot database migration. Run it BEFORE rolling out a new backend version:
+#
+#   kubectl -n otflens delete job otflens-migrate --ignore-not-found
+#   kubectl apply -n otflens -f deploy/k8s/migration-job.yaml
+#   kubectl -n otflens wait --for=condition=complete job/otflens-migrate --timeout=300s
+#   kubectl apply -k deploy/k8s            # then roll out the new backend/worker
+#
+# Kept out of kustomization.yaml on purpose: Job specs are immutable, so it must be
+# recreated for every release (the CI deploy workflow does this and sets the image tag).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: otflens-migrate
+  labels:
+    app.kubernetes.io/name: otflens
+    app.kubernetes.io/component: migrate
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: otflens
+        app.kubernetes.io/component: migrate
+      serviceAccountName: otflens
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: ghcr.io/your-org/otf-lens/backend:latest # replace with the release tag
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - configMapRef:
+                name: otflens-config
+          env:
+            - name: OTFLENS_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: otflens-secrets, key: secret-key}}
+            - name: OTFLENS_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: otflens-secrets, key: database-url}}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}

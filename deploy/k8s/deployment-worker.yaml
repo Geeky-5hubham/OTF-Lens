@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otflens-worker
+  labels:
+    app.kubernetes.io/name: otflens
+    app.kubernetes.io/component: worker
+spec:
+  # replicas is owned by the HorizontalPodAutoscaler (hpa.yaml).
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otflens
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: otflens
+        app.kubernetes.io/component: worker
+    spec:
+      serviceAccountName: otflens
+      automountServiceAccountToken: false
+      # Give running Celery tasks time to finish after SIGTERM (warm shutdown).
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/your-org/otf-lens/backend # tag set by kustomization.yaml `images:`
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - exec celery -A otflens.worker.celery_app worker --loglevel=INFO --concurrency="${OTFLENS_WORKER_CONCURRENCY:-4}"
+          envFrom:
+            - configMapRef:
+                name: otflens-config
+          env:
+            - name: OTFLENS_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: otflens-secrets, key: secret-key}}
+            - name: OTFLENS_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: otflens-secrets, key: database-url}}
+            - name: OTFLENS_REDIS_URL
+              valueFrom: {secretKeyRef: {name: otflens-secrets, key: redis-url}}
+            - name: OTFLENS_CELERY_BROKER_URL
+              valueFrom: {secretKeyRef: {name: otflens-secrets, key: celery-broker-url}}
+            - name: OTFLENS_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: otflens-secrets, key: bootstrap-admin-password}}
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          startupProbe:
+            exec:
+              command: ["/bin/sh", "-c", "celery -A otflens.worker.celery_app inspect ping -d celery@$HOSTNAME --timeout 5"]
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 18
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "celery -A otflens.worker.celery_app inspect ping -d celery@$HOSTNAME --timeout 10"]
+            periodSeconds: 60
+            timeoutSeconds: 15
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            # emptyDir rationale: see deployment-backend.yaml.
+            - {name: cache, mountPath: /var/cache/otflens}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 512Mi}
+        - name: cache
+          emptyDir: {sizeLimit: 4Gi}

@@ -1,0 +1,142 @@
+# Production-style override: external PostgreSQL / Redis / object storage, hardened containers.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build
+#
+# Required environment (shell or .env):
+#   OTFLENS_IMAGE_REPO   e.g. ghcr.io/your-org/otf-lens   (images: <repo>/backend, <repo>/frontend)
+#   OTFLENS_VERSION      an immutable release tag, e.g. 1.2.3
+#   OTFLENS_CORS_ORIGINS e.g. '["https://otflens.example.com"]'
+# Required secret files (create ./secrets/, chmod 0700 the dir, files readable by uid 10001):
+#   secrets/secret_key.txt            application SECRET_KEY (>= 32 random bytes, e.g. `openssl rand -hex 32`)
+#   secrets/database_url.txt          postgresql+psycopg://user:pass@db.example.internal:5432/otflens
+#   secrets/redis_url.txt             rediss://:pass@redis.example.internal:6379/0
+#   secrets/celery_broker_url.txt     rediss://:pass@redis.example.internal:6379/1
+#   secrets/bootstrap_admin_password.txt
+# They are exposed as /run/secrets/* and loaded by docker-entrypoint.sh via OTFLENS_*_FILE.
+# TLS: terminate TLS in front of nginx (cloud LB, Traefik, ...) or enable deploy/nginx/tls.conf.example.
+# Requires Docker Compose >= 2.24 (uses !override / !reset).
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:size=256m,mode=1777
+  restart: unless-stopped
+  pull_policy: always
+
+x-prod-env: &prod-env
+  OTFLENS_ENV: production
+  OTFLENS_LOG_LEVEL: ${OTFLENS_LOG_LEVEL:-INFO}
+  OTFLENS_COOKIE_SECURE: "true"
+  OTFLENS_CORS_ORIGINS: ${OTFLENS_CORS_ORIGINS:?set OTFLENS_CORS_ORIGINS to a JSON list of allowed origins}
+  OTFLENS_ALLOW_PRIVATE_ENDPOINTS: "false"
+  OTFLENS_DEMO_MODE: "false"
+  OTFLENS_BOOTSTRAP_ADMIN_USER: ${OTFLENS_BOOTSTRAP_ADMIN_USER:-admin}
+  # Empty values let the *_FILE variants below take effect (see docker-entrypoint.sh).
+  OTFLENS_SECRET_KEY: ""
+  OTFLENS_DATABASE_URL: ""
+  OTFLENS_REDIS_URL: ""
+  OTFLENS_CELERY_BROKER_URL: ""
+  OTFLENS_BOOTSTRAP_ADMIN_PASSWORD: ""
+  OTFLENS_DEMO_WAREHOUSE: ""
+  OTFLENS_DEMO_S3_ENDPOINT: ""
+  OTFLENS_DEMO_S3_BUCKET: ""
+  OTFLENS_DEMO_S3_ACCESS_KEY: ""
+  OTFLENS_DEMO_S3_SECRET_KEY: ""
+  OTFLENS_SECRET_KEY_FILE: /run/secrets/secret_key
+  OTFLENS_DATABASE_URL_FILE: /run/secrets/database_url
+  OTFLENS_REDIS_URL_FILE: /run/secrets/redis_url
+  OTFLENS_CELERY_BROKER_URL_FILE: /run/secrets/celery_broker_url
+  OTFLENS_BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/bootstrap_admin_password
+
+x-app-secrets: &app-secrets
+  - secret_key
+  - database_url
+  - redis_url
+  - celery_broker_url
+  - bootstrap_admin_password
+
+services:
+  # Not used in production: managed services are expected.
+  postgres:
+    profiles: !override ["disabled-in-prod"]
+  redis:
+    profiles: !override ["disabled-in-prod"]
+  minio:
+    profiles: !override ["disabled-in-prod"]
+  minio-init:
+    profiles: !override ["disabled-in-prod"]
+  seed:
+    profiles: !override ["disabled-in-prod"]
+
+  backend:
+    <<: *hardened
+    build: !reset null
+    image: ${OTFLENS_IMAGE_REPO:?set OTFLENS_IMAGE_REPO}/backend:${OTFLENS_VERSION:?set OTFLENS_VERSION}
+    depends_on: !override {}
+    environment:
+      <<: *prod-env
+      OTFLENS_RUN_MIGRATIONS: ${OTFLENS_RUN_MIGRATIONS:-true}
+    secrets: *app-secrets
+    networks: !override [edge]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1g
+        reservations:
+          cpus: "0.25"
+          memory: 256m
+
+  worker:
+    <<: *hardened
+    build: !reset null
+    image: ${OTFLENS_IMAGE_REPO:?set OTFLENS_IMAGE_REPO}/backend:${OTFLENS_VERSION:?set OTFLENS_VERSION}
+    environment:
+      <<: *prod-env
+      OTFLENS_RUN_MIGRATIONS: "false"
+    secrets: *app-secrets
+    networks: !override [edge]
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2g
+        reservations:
+          cpus: "0.5"
+          memory: 512m
+
+  frontend:
+    <<: *hardened
+    build: !reset null
+    image: ${OTFLENS_IMAGE_REPO:?set OTFLENS_IMAGE_REPO}/frontend:${OTFLENS_VERSION:?set OTFLENS_VERSION}
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128m
+
+  nginx:
+    <<: *hardened
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128m
+
+volumes:
+  cache:
+
+secrets:
+  secret_key:
+    file: ./secrets/secret_key.txt
+  database_url:
+    file: ./secrets/database_url.txt
+  redis_url:
+    file: ./secrets/redis_url.txt
+  celery_broker_url:
+    file: ./secrets/celery_broker_url.txt
+  bootstrap_admin_password:
+    file: ./secrets/bootstrap_admin_password.txt

@@ -1,0 +1,69 @@
+# Requires ingress-nginx. TLS certificates are issued by cert-manager (ClusterIssuer
+# "letsencrypt-prod", see DEPLOYMENT.md) into the otflens-tls secret.
+# Replace otflens.example.com with your hostname (also in configmap.yaml CORS origins).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: otflens
+  labels:
+    app.kubernetes.io/name: otflens
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: 10m
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "5"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    # Per-client-IP request rate cap (ingress-nginx allows a 5x burst). Tune for NAT-heavy users.
+    nginx.ingress.kubernetes.io/limit-rps: "50"
+    # Per-table derived state (SQLite file index, storage comparison) is node-local: keep a user on the same API pod
+    # (or mount a shared RWX cache volume). See KUBERNETES.md / ARCHITECTURE.md.
+    nginx.ingress.kubernetes.io/affinity: "cookie"
+    nginx.ingress.kubernetes.io/session-cookie-name: "otflens-affinity"
+    nginx.ingress.kubernetes.io/session-cookie-samesite: "Lax"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [otflens.example.com]
+      secretName: otflens-tls
+  rules:
+    - host: otflens.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service: {name: otflens-backend, port: {name: http}}
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: otflens-frontend, port: {name: http}}
+---
+# Server-sent events (job progress) need an unbuffered, long-lived connection.
+# Annotations are per-Ingress, so the SSE-capable path gets its own object. The longer
+# prefix /api/v1/jobs wins over /api in ingress-nginx.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: otflens-sse
+  labels:
+    app.kubernetes.io/name: otflens
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [otflens.example.com]
+      secretName: otflens-tls
+  rules:
+    - host: otflens.example.com
+      http:
+        paths:
+          - path: /api/v1/jobs
+            pathType: Prefix
+            backend:
+              service: {name: otflens-backend, port: {name: http}}

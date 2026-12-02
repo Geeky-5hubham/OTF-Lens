@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: otflens
+
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - configmap.yaml
+  # secret.example.yaml is deliberately NOT listed: create the real Secret out-of-band.
+  - deployment-backend.yaml
+  - deployment-worker.yaml
+  - deployment-frontend.yaml
+  - services.yaml
+  - ingress.yaml
+  - hpa.yaml
+  - pdb.yaml
+  - networkpolicy.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: otflens
+    includeSelectors: false
+
+# Point at your registry and pin an immutable release tag (CI does this with `kustomize edit set image`).
+images:
+  - name: ghcr.io/your-org/otf-lens/backend
+    newTag: "0.1.0"
+  - name: ghcr.io/your-org/otf-lens/frontend
+    newTag: "0.1.0"

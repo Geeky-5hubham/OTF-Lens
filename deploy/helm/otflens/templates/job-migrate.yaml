@@ -1,0 +1,55 @@
+{{- if and .Values.backend.migrations.enabled (not .Values.secret.create) }}
+{{- /*
+  Pre-install/pre-upgrade hooks run BEFORE the chart's own ConfigMap and ServiceAccount exist,
+  so this Job is self-contained: it only needs the (pre-existing) Secret. When the chart renders
+  the Secret itself (secret.create, dev only) the Job is skipped and the backend entrypoint
+  runs the migrations instead (OTFLENS_RUN_MIGRATIONS=true in the ConfigMap).
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "otflens.fullname" . }}-migrate
+  labels:
+    {{- include "otflens.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: {{ .Values.backend.migrations.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "otflens.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext.backend | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "otflens.backendImage" . | quote }}
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          command: ["alembic", "upgrade", "head"]
+          env:
+            - name: OTFLENS_ENV
+              value: {{ .Values.config.env | quote }}
+            {{- include "otflens.secretEnv" . | nindent 12 }}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+{{- end }}

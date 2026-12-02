@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OTF Lens report - {{ d.table.name }}</title>
+<style>
+:root{--fg:#0f172a;--muted:#475569;--bg:#ffffff;--card:#f8fafc;--line:#e2e8f0;--accent:#2563eb;--crit:#b91c1c;--high:#c2410c;--med:#a16207;--low:#4d7c0f;--info:#475569}
+*{box-sizing:border-box}body{font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:var(--fg);background:var(--bg);margin:0;padding:32px;max-width:1100px;margin-inline:auto}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--line)}h3{font-size:15px;margin:16px 0 6px}
+.muted{color:var(--muted)}.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:8px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}.kv b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}th{background:var(--card)}
+code{font:12px ui-monospace,Menlo,Consolas,monospace;word-break:break-all}.badge{display:inline-block;border-radius:999px;padding:1px 9px;font-size:11px;font-weight:600;color:#fff}
+.critical{background:var(--crit)}.high{background:var(--high)}.medium{background:var(--med)}.low{background:var(--low)}.info{background:var(--info)}.pass{background:#15803d}
+.score{font-size:40px;font-weight:700}.bar{height:14px;background:var(--accent);border-radius:3px}.finding{border-left:4px solid var(--line);padding-left:12px;margin:12px 0}
+.finding.critical{border-color:var(--crit)}.finding.high{border-color:var(--high)}.finding.medium{border-color:var(--med)}.finding.low{border-color:var(--low)}
+@media print{body{padding:0}h2{break-after:avoid}.finding{break-inside:avoid}}
+</style>
+</head>
+<body>
+<h1>OTF Lens report: {{ d.table.name }}</h1>
+<div class="muted">Generated {{ d.generated_at }} UTC{% if d.generated_by %} by {{ d.generated_by }}{% endif %} &middot; OTF Lens {{ d.version }} &middot; all figures derive from table metadata{% if d.storage_scanned %} and a storage listing{% endif %}. Estimates are labelled.</div>
+
+<h2>1. Table overview</h2>
+<div class="grid">
+{% for k, v in d.overview.items() %}<div class="card kv"><b>{{ k }}</b><code>{{ v }}</code></div>{% endfor %}
+</div>
+
+<h2>2. Metadata structure</h2>
+<div class="grid">
+{% for k, v in d.structure.counts.items() %}<div class="card kv"><b>{{ k }}</b>{{ v }}</div>{% endfor %}
+</div>
+<h3>Schemas</h3>
+{% for s in d.structure.schemas %}<div class="card"><b>Schema {{ s.schema_id }}{% if s.current %} (current){% endif %}</b>
+<table><tr><th>Field id</th><th>Name</th><th>Type</th><th>Required</th></tr>
+{% for f in s.fields %}<tr><td>{{ f.id }}</td><td><code>{{ f.name }}</code></td><td>{{ f.type }}</td><td>{{ f.required }}</td></tr>{% endfor %}</table></div>{% endfor %}
+<h3>Partition specs</h3>
+<table><tr><th>Spec</th><th>Fields</th></tr>{% for s in d.structure.specs %}<tr><td>{{ s.spec_id }}{% if s.default %} (default){% endif %}</td><td>{% for f in s.fields %}<code>{{ f }}</code> {% else %}unpartitioned{% endfor %}</td></tr>{% endfor %}</table>
+<h3>Refs</h3>
+<table><tr><th>Name</th><th>Type</th><th>Snapshot</th></tr>{% for r in d.structure.refs %}<tr><td>{{ r.name }}</td><td>{{ r.kind }}</td><td><code>{{ r.version_id }}</code></td></tr>{% endfor %}</table>
+
+<h2>3. Snapshot history</h2>
+<table><tr><th>Snapshot</th><th>Time (UTC)</th><th>Operation</th><th>Added records</th><th>Total records</th><th>Total bytes</th></tr>
+{% for s in d.snapshots %}<tr><td><code>{{ s.id }}</code></td><td>{{ s.time }}</td><td>{{ s.operation }}</td><td>{{ s.added_records }}</td><td>{{ s.total_records }}</td><td>{{ s.total_bytes }}</td></tr>{% endfor %}</table>
+{% if d.snapshots_truncated %}<p class="muted">Showing the latest {{ d.snapshots|length }} snapshots.</p>{% endif %}
+
+<h2>4. Storage layout</h2>
+{% if d.storage %}
+<table><tr><th>Classification</th><th>Files</th><th>Bytes</th></tr>{% for role, v in d.storage.by_role.items() %}<tr><td>{{ role }}</td><td>{{ v.files }}</td><td>{{ v.bytes }}</td></tr>{% endfor %}</table>
+{% if d.storage.outside %}<p>Files outside the table location: {% for p in d.storage.outside %}<code>{{ p }}</code> {% endfor %}</p>{% endif %}
+{% else %}<p class="muted">Storage comparison was not run for this report.</p>{% endif %}
+
+<h2>5. Diagnostics</h2>
+{% if d.diagnostics %}
+<div class="grid"><div class="card kv"><b>Overall health</b><span class="score">{{ d.diagnostics.health.overall if d.diagnostics.health.overall is not none else 'n/a' }}</span></div>
+{% for name, v in d.diagnostics.health.dimensions.items() %}<div class="card kv"><b>{{ name }}</b><span class="score" style="font-size:28px">{{ v.score if v.score is not none else 'n/a' }}</span><span class="muted"> {{ v.checks_run }} checks, {{ v.checks_failed }} failed</span></div>{% endfor %}</div>
+<p class="muted">{{ d.diagnostics.health.methodology.summary }}</p>
+{% for f in d.diagnostics.findings if f.status == 'fail' %}
+<div class="finding {{ f.severity }}"><span class="badge {{ f.severity }}">{{ f.severity }}</span> <b>{{ f.finding_id }}</b> {{ f.description }}
+{% if f.why_it_matters %}<div><b>Why it matters:</b> {{ f.why_it_matters }}</div>{% endif %}
+{% if f.impact %}<div><b>Impact:</b> {{ f.impact }}</div>{% endif %}
+{% if f.evidence %}<div><b>Evidence:</b><ul>{% for e in f.evidence[:8] %}<li><code>{{ e }}</code></li>{% endfor %}</ul></div>{% endif %}
+{% if f.measured %}<div><b>Measured:</b> <code>{{ f.measured | tojson }}</code></div>{% endif %}
+{% if f.recommendation %}<div><b>Recommendation:</b> {{ f.recommendation }}</div>{% endif %}
+{% if f.affected_snapshots %}<div class="muted">Snapshots: {{ f.affected_snapshots[:10] | join(', ') }}</div>{% endif %}
+{% if f.affected_files %}<div class="muted">Files: {% for p in f.affected_files[:5] %}<code>{{ p }}</code> {% endfor %}</div>{% endif %}
+</div>
+{% else %}<p><span class="badge pass">pass</span> No failed checks.</p>{% endfor %}
+<p class="muted">Checks not applicable or skipped: {{ d.diagnostics.not_run }}.</p>
+{% else %}<p class="muted">Diagnostics were not run for this report.</p>{% endif %}
+
+<h2>6. Analytics</h2>
+<h3>Data-file size distribution (current snapshot)</h3>
+<svg width="100%" viewBox="0 0 700 {{ 24 * d.analytics.histogram|length + 10 }}" role="img" aria-label="File size histogram">
+{% for b in d.analytics.histogram %}<g transform="translate(0,{{ loop.index0 * 24 + 4 }})"><text x="0" y="14" font-size="12" fill="#475569">{{ b.bucket }}</text>
+<rect x="110" y="2" width="{{ b.width }}" height="16" rx="3" fill="#2563eb"/><text x="{{ 116 + b.width }}" y="14" font-size="12">{{ b.files }}</text></g>{% endfor %}</svg>
+<h3>Growth (from snapshot summaries)</h3>
+<table><tr><th>Snapshot</th><th>Total records</th><th>Total bytes</th><th>Data files</th><th>Delete files</th></tr>
+{% for g in d.analytics.growth %}<tr><td><code>{{ g.snapshot_id }}</code></td><td>{{ g.total_records }}</td><td>{{ g.total_bytes }}</td><td>{{ g.total_data_files }}</td><td>{{ g.total_delete_files }}</td></tr>{% endfor %}</table>
+<h3>Commit activity</h3>
+<table><tr><th>Operation</th><th>Commits</th></tr>{% for o in d.analytics.operations %}<tr><td>{{ o.operation }}</td><td>{{ o.commits }}</td></tr>{% endfor %}</table>
+
+{% if d.comparisons %}
+<h2>7. Comparisons</h2>
+{% for c in d.comparisons %}<div class="card"><b>{{ c.title }}</b><pre style="white-space:pre-wrap;font-size:12px">{{ c.body }}</pre></div>{% endfor %}
+{% endif %}
+
+<h2>{{ 8 if d.comparisons else 7 }}. Evidence references</h2>
+<ul>
+<li>Metadata file: <code>{{ d.overview['Metadata file'] }}</code></li>
+{% for s in d.evidence.snapshots %}<li>Snapshot <code>{{ s.id }}</code> &rarr; manifest list <code>{{ s.manifest_list }}</code></li>{% endfor %}
+</ul>
+<p class="muted">This report is a point-in-time view of immutable metadata (identified by the metadata file above). OTF Lens is read-only: it did not modify the table.</p>
+</body>
+</html>

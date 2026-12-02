@@ -1,0 +1,94 @@
+# OTF Lens - Teradata compatibility rules (versioned configuration data, NOT application code).
+#
+# IMPORTANT - READ BEFORE EDITING
+#   * OTF Lens does not ship verified claims about which Iceberg features a given Teradata release supports.
+#     Every Teradata release entry below starts with status "unknown" and requires_confirmation: true.
+#   * Replace "unknown" with "supported" | "partial" | "unsupported" ONLY after checking official Teradata
+#     documentation (put the document/URL in `source`) or after an administrator has confirmed the behaviour
+#     on a real system (put the name of the confirmer + date in `confirmed_by`).
+#   * Administrators can replace this file at runtime (Administration > Compatibility rules) or point
+#     OTFLENS_COMPAT_RULES_PATH to a different file. No code change is required.
+#   * The release "illustrative-demo" exists only so that Demo Mode can show all four statuses. It is not a
+#     Teradata release and must never be used for real decisions.
+
+schema_version: 1
+rules_version: "2026.11.0-unverified"
+status_values: [supported, partial, unsupported, unknown]
+
+releases:
+  - id: vantagecloud-lake
+    name: "Teradata VantageCloud Lake"
+    description: "Add the exact release/feature-level you operate, e.g. by copying this entry per release."
+    illustrative: false
+  - id: vantage-20
+    name: "Teradata Vantage / Database 20.x"
+    description: "Add one entry per release you need to evaluate."
+    illustrative: false
+  - id: illustrative-demo
+    name: "Illustrative demo profile (NOT a Teradata release)"
+    description: "Fictional profile used for Demo Mode only."
+    illustrative: true
+
+# Features OTF Lens can detect on a table. `detect` names a field of TableCapabilities (or a derived key).
+features:
+  - {id: iceberg_v1, label: "Iceberg format version 1", detect: "format_version==1", category: format}
+  - {id: iceberg_v2, label: "Iceberg format version 2", detect: "format_version==2", category: format}
+  - {id: iceberg_v3, label: "Iceberg format version 3", detect: "format_version==3", category: format}
+  - {id: nested_types, label: "Nested types (struct/list/map)", detect: uses_nested_types, category: types}
+  - {id: variant_type, label: "Variant type", detect: uses_variant_type, category: types}
+  - {id: geo_types, label: "Geometry / geography types", detect: uses_geo_types, category: types}
+  - {id: timestamp_nanos, label: "Nanosecond timestamps", detect: uses_timestamp_nanos, category: types}
+  - {id: position_deletes, label: "Position delete files", detect: uses_position_deletes, category: deletes}
+  - {id: equality_deletes, label: "Equality delete files", detect: uses_equality_deletes, category: deletes}
+  - {id: deletion_vectors, label: "Deletion vectors (Puffin)", detect: uses_deletion_vectors, category: deletes}
+  - {id: default_values, label: "Column default values", detect: uses_default_values, category: schema}
+  - {id: row_lineage, label: "Row lineage", detect: uses_row_lineage, category: schema}
+  - {id: schema_evolution, label: "Schema evolution history", detect: has_schema_evolution, category: evolution}
+  - {id: partition_evolution, label: "Partition spec evolution", detect: has_partition_evolution, category: evolution}
+  - {id: branches_tags, label: "Branches and tags", detect: has_branches_or_tags, category: refs}
+  - {id: statistics_files, label: "Puffin statistics files", detect: has_statistics_files, category: statistics}
+  - {id: encryption, label: "Table encryption keys", detect: has_encryption, category: security}
+  - {id: transform_identity, label: "Partition transform: identity", detect: "transform:identity", category: transforms}
+  - {id: transform_bucket, label: "Partition transform: bucket", detect: "transform:bucket", category: transforms}
+  - {id: transform_truncate, label: "Partition transform: truncate", detect: "transform:truncate", category: transforms}
+  - {id: transform_year, label: "Partition transform: year", detect: "transform:year", category: transforms}
+  - {id: transform_month, label: "Partition transform: month", detect: "transform:month", category: transforms}
+  - {id: transform_day, label: "Partition transform: day", detect: "transform:day", category: transforms}
+  - {id: transform_hour, label: "Partition transform: hour", detect: "transform:hour", category: transforms}
+  - {id: transform_void, label: "Partition transform: void", detect: "transform:void", category: transforms}
+
+# Default entry for any (release, feature) pair not listed in `matrix`.
+default_rule:
+  status: unknown
+  requires_confirmation: true
+  source: null
+  confirmed_by: null
+  explanation: "No verified compatibility statement is configured for this release. Consult official Teradata documentation or confirm with an administrator, then record it in this file."
+
+# Explicit entries. Add `since_release`, `source`, `confirmed_by` and `explanation` when you fill them in.
+matrix:
+  illustrative-demo:
+    iceberg_v1: {status: supported, requires_confirmation: false, source: "illustrative", explanation: "Demo-only value."}
+    iceberg_v2: {status: supported, requires_confirmation: false, source: "illustrative", explanation: "Demo-only value."}
+    iceberg_v3: {status: unsupported, requires_confirmation: false, source: "illustrative", explanation: "Demo-only value."}
+    position_deletes: {status: supported, requires_confirmation: false, source: "illustrative", explanation: "Demo-only value."}
+    equality_deletes: {status: partial, requires_confirmation: false, source: "illustrative", explanation: "Demo-only value: reads supported, performance caveats."}
+    deletion_vectors: {status: unsupported, requires_confirmation: false, source: "illustrative", explanation: "Demo-only value."}
+    nested_types: {status: supported, requires_confirmation: false, source: "illustrative", explanation: "Demo-only value."}
+    variant_type: {status: unsupported, requires_confirmation: false, source: "illustrative", explanation: "Demo-only value."}
+
+# Facts about the *Iceberg specification* (not Teradata) used to explain a feature's relevance. These are safe to ship.
+spec_notes:
+  iceberg_v3: "Format version 3 adds deletion vectors, row lineage, default values and new types (variant, geometry/geography, nanosecond timestamps)."
+  deletion_vectors: "Deletion vectors are Puffin blobs introduced by format version 3 and replace position delete files."
+  equality_deletes: "Equality delete files are applied by joining on field values; engines may need to read them for every scan task of the partition."
+  position_deletes: "Position delete files list (data file path, row position) pairs applied at read time (merge-on-read)."
+  partition_evolution: "After partition evolution a table contains files written under several partition specs; planners must evaluate each spec."
+  schema_evolution: "Iceberg tracks columns by field id, so renames/reorders do not rewrite data; engines must map by id rather than by name."
+  default_values: "Format version 3 supports initial-default/write-default for columns added after data was written."
+  row_lineage: "Format version 3 can track row ids and last-updated sequence numbers per row."
+  variant_type: "Variant stores semi-structured data; engines must implement the variant encoding."
+  geo_types: "Geometry/geography types carry a CRS and are defined from format version 3."
+  branches_tags: "Branches and tags are named snapshot references in table metadata."
+  statistics_files: "Puffin statistics files may hold NDV sketches; engines may ignore them."
+  encryption: "Encryption keys in table metadata indicate encrypted data/metadata files."

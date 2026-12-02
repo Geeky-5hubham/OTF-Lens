@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "otflens.fullname" . }}-config
+  labels:
+    {{- include "otflens.labels" . | nindent 4 }}
+data:
+  OTFLENS_ENV: {{ .Values.config.env | quote }}
+  OTFLENS_LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  OTFLENS_JOBS_MODE: {{ .Values.config.jobsMode | quote }}
+  OTFLENS_COOKIE_SECURE: {{ .Values.config.cookieSecure | quote }}
+  OTFLENS_CORS_ORIGINS: {{ (default (list (printf "https://%s" .Values.ingress.host)) .Values.config.corsOrigins) | toJson | quote }}
+  OTFLENS_ALLOW_PRIVATE_ENDPOINTS: {{ .Values.config.allowPrivateEndpoints | quote }}
+  OTFLENS_ENDPOINT_ALLOWLIST: {{ .Values.config.endpointAllowlist | toJson | quote }}
+  OTFLENS_LOCAL_STORAGE_ROOTS: {{ .Values.config.localStorageRoots | toJson | quote }}
+  OTFLENS_DEMO_MODE: {{ .Values.config.demoMode | quote }}
+  OTFLENS_CACHE_DIR: {{ .Values.config.cacheDir | quote }}
+  OTFLENS_WORKER_CONCURRENCY: {{ .Values.worker.concurrency | quote }}
+  OTFLENS_BOOTSTRAP_ADMIN_USER: {{ .Values.config.bootstrapAdminUser | quote }}
+  OTFLENS_RUN_MIGRATIONS: {{ ternary "true" "false" (and .Values.secret.create .Values.backend.migrations.enabled) | quote }}
+  {{- if .Values.config.otelEndpoint }}
+  OTFLENS_OTEL_ENDPOINT: {{ .Values.config.otelEndpoint | quote }}
+  {{- end }}
+  {{- if .Values.config.oidc.enabled }}
+  OTFLENS_OIDC_ISSUER: {{ required "config.oidc.issuer is required when oidc is enabled" .Values.config.oidc.issuer | quote }}
+  OTFLENS_OIDC_CLIENT_ID: {{ required "config.oidc.clientId is required when oidc is enabled" .Values.config.oidc.clientId | quote }}
+  OTFLENS_OIDC_REDIRECT_URI: {{ default (printf "https://%s/api/v1/auth/oidc/callback" .Values.ingress.host) .Values.config.oidc.redirectUri | quote }}
+  {{- end }}
+  {{- if .Values.config.ldap.enabled }}
+  OTFLENS_LDAP_SERVER: {{ required "config.ldap.server is required when ldap is enabled" .Values.config.ldap.server | quote }}
+  OTFLENS_LDAP_USER_DN_TEMPLATE: {{ required "config.ldap.userDnTemplate is required when ldap is enabled" .Values.config.ldap.userDnTemplate | quote }}
+  OTFLENS_LDAP_USE_SSL: {{ .Values.config.ldap.useSsl | quote }}
+  {{- end }}
+  {{- range $k, $v := .Values.config.extra }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}

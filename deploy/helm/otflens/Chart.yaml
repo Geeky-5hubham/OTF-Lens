@@ -1,0 +1,17 @@
+apiVersion: v2
+name: otflens
+description: OTF Lens - Open Table Format (Iceberg/Delta/Hudi) metadata explorer (API, worker and web UI)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.25.0-0"
+keywords:
+  - iceberg
+  - delta-lake
+  - hudi
+  - metadata
+home: https://github.com/your-org/otf-lens
+sources:
+  - https://github.com/your-org/otf-lens
+maintainers:
+  - name: OTF Lens maintainers

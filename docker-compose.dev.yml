@@ -1,0 +1,93 @@
+# Development override.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# - backend: source bind-mounted, uvicorn --reload
+# - worker : source bind-mounted, restarts are manual (docker compose restart worker)
+# - frontend: Vite dev server (HMR) instead of the nginx static image. It listens on 8080
+#   inside the container so the edge proxy (http://localhost:8080) keeps working
+#   and also publishes http://localhost:5173 directly.
+# - exposes postgres / redis / minio / backend on localhost for tooling.
+# Requires Docker Compose >= 2.24 (uses !reset).
+
+x-dev-source: &dev-source
+  # Works for both a flat (backend/otflens) and a src (backend/src/otflens) layout; the
+  # bind-mounted sources take precedence over the copy installed in the image.
+  PYTHONPATH: /workspace/src:/workspace
+  OTFLENS_ENV: development
+  OTFLENS_LOG_LEVEL: DEBUG
+
+services:
+  # Ports cannot be published from containers that are only on an internal network,
+  # so the datastores also join the (routable) edge network in dev.
+  postgres:
+    networks: !override [data, edge]
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  redis:
+    networks: !override [data, edge]
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  minio:
+    networks: !override [data, edge]
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+
+  backend:
+    command:
+      - uvicorn
+      - otflens.api.app:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --reload
+      - --reload-dir=/workspace
+    working_dir: /workspace
+    environment:
+      <<: *dev-source
+    volumes:
+      - ./backend:/workspace
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  worker:
+    working_dir: /workspace
+    environment:
+      <<: *dev-source
+    volumes:
+      - ./backend:/workspace
+
+  seed:
+    working_dir: /workspace
+    environment:
+      <<: *dev-source
+    volumes:
+      - ./backend:/workspace
+
+  frontend:
+    build: !reset null
+    image: node:20-alpine
+    working_dir: /app
+    command:
+      - /bin/sh
+      - -c
+      - npm ci --no-audit --no-fund && exec npm run dev -- --host 0.0.0.0 --port 8080
+    environment:
+      # Honoured when the Vite config reads it; the edge proxy on :8080 always works.
+      VITE_API_PROXY_TARGET: http://backend:8000
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    ports:
+      - "127.0.0.1:5173:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 120s
+
+volumes:
+  frontend_node_modules:

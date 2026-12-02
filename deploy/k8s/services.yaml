@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: otflens-backend
+  labels:
+    app.kubernetes.io/name: otflens
+    app.kubernetes.io/component: backend
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: otflens
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otflens-frontend
+  labels:
+    app.kubernetes.io/name: otflens
+    app.kubernetes.io/component: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: otflens
+    app.kubernetes.io/component: frontend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

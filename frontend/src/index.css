@@ -1,0 +1,203 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root,
+  [data-theme='light'] {
+    --background: 220 20% 97%;
+    --foreground: 222 30% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 30% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 30% 12%;
+    --primary: 221 83% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 16% 92%;
+    --secondary-foreground: 222 30% 18%;
+    --muted: 220 16% 94%;
+    --muted-foreground: 220 9% 40%;
+    --accent: 220 30% 92%;
+    --accent-foreground: 222 30% 14%;
+    --destructive: 0 72% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 142 66% 32%;
+    --success-foreground: 0 0% 100%;
+    --warning: 32 92% 38%;
+    --warning-foreground: 0 0% 100%;
+    --info: 199 80% 36%;
+    --info-foreground: 0 0% 100%;
+    --border: 220 14% 86%;
+    --input: 220 14% 80%;
+    --ring: 221 83% 48%;
+    --sidebar: 222 40% 14%;
+    --sidebar-foreground: 220 20% 88%;
+    --radius: 0.5rem;
+    color-scheme: light;
+  }
+  [data-theme='dark'] {
+    --background: 222 28% 9%;
+    --foreground: 214 24% 92%;
+    --card: 222 26% 12%;
+    --card-foreground: 214 24% 92%;
+    --popover: 222 26% 13%;
+    --popover-foreground: 214 24% 92%;
+    --primary: 213 94% 62%;
+    --primary-foreground: 222 40% 8%;
+    --secondary: 222 20% 18%;
+    --secondary-foreground: 214 24% 90%;
+    --muted: 222 20% 16%;
+    --muted-foreground: 217 12% 66%;
+    --accent: 222 24% 20%;
+    --accent-foreground: 214 24% 94%;
+    --destructive: 0 78% 60%;
+    --destructive-foreground: 222 40% 8%;
+    --success: 142 60% 50%;
+    --success-foreground: 222 40% 8%;
+    --warning: 38 92% 56%;
+    --warning-foreground: 222 40% 8%;
+    --info: 199 85% 58%;
+    --info-foreground: 222 40% 8%;
+    --border: 222 18% 22%;
+    --input: 222 18% 28%;
+    --ring: 213 94% 62%;
+    --sidebar: 222 32% 7%;
+    --sidebar-foreground: 214 20% 82%;
+    color-scheme: dark;
+  }
+  [data-theme='contrast'] {
+    --background: 0 0% 0%;
+    --foreground: 0 0% 100%;
+    --card: 0 0% 4%;
+    --card-foreground: 0 0% 100%;
+    --popover: 0 0% 4%;
+    --popover-foreground: 0 0% 100%;
+    --primary: 55 100% 60%;
+    --primary-foreground: 0 0% 0%;
+    --secondary: 0 0% 14%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 0 0% 10%;
+    --muted-foreground: 0 0% 85%;
+    --accent: 0 0% 18%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 100% 68%;
+    --destructive-foreground: 0 0% 0%;
+    --success: 120 100% 62%;
+    --success-foreground: 0 0% 0%;
+    --warning: 40 100% 60%;
+    --warning-foreground: 0 0% 0%;
+    --info: 190 100% 65%;
+    --info-foreground: 0 0% 0%;
+    --border: 0 0% 70%;
+    --input: 0 0% 80%;
+    --ring: 55 100% 60%;
+    --sidebar: 0 0% 0%;
+    --sidebar-foreground: 0 0% 100%;
+    color-scheme: dark;
+  }
+
+  * {
+    @apply border-border;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-1 ring-offset-background;
+  }
+  [data-theme='contrast'] :focus-visible {
+    @apply ring-4;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground) / 0.6);
+  }
+}
+
+@layer components {
+  .resize-handle {
+    @apply relative w-1 shrink-0 bg-border transition-colors hover:bg-primary/60 data-[resize-handle-state=drag]:bg-primary;
+  }
+  .resize-handle-v {
+    @apply relative h-1 shrink-0 bg-border transition-colors hover:bg-primary/60 data-[resize-handle-state=drag]:bg-primary;
+  }
+  .skip-link {
+    @apply absolute left-2 top-2 z-[100] -translate-y-16 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:translate-y-0;
+  }
+  .json-key {
+    color: hsl(var(--info));
+  }
+  .json-string {
+    color: hsl(var(--success));
+  }
+  .json-number {
+    color: hsl(var(--warning));
+  }
+  .json-bool {
+    color: hsl(var(--primary));
+  }
+  .json-null {
+    color: hsl(var(--muted-foreground));
+    font-style: italic;
+  }
+  .prose-lite h1 {
+    @apply mb-3 mt-1 text-xl font-semibold;
+  }
+  .prose-lite h2 {
+    @apply mb-2 mt-5 text-base font-semibold;
+  }
+  .prose-lite h3 {
+    @apply mb-1.5 mt-4 text-sm font-semibold;
+  }
+  .prose-lite p {
+    @apply my-2 leading-relaxed;
+  }
+  .prose-lite ul {
+    @apply my-2 list-disc pl-5;
+  }
+  .prose-lite ol {
+    @apply my-2 list-decimal pl-5;
+  }
+  .prose-lite code {
+    @apply rounded bg-muted px-1 py-0.5 font-mono text-xs;
+  }
+  .prose-lite pre {
+    @apply my-2 overflow-auto rounded-md bg-muted p-3;
+  }
+  .prose-lite pre code {
+    @apply bg-transparent p-0;
+  }
+  .prose-lite table {
+    @apply my-3 w-full border-collapse text-xs;
+  }
+  .prose-lite th,
+  .prose-lite td {
+    @apply border border-border px-2 py-1 text-left align-top;
+  }
+  .prose-lite a {
+    @apply text-primary underline underline-offset-2;
+  }
+  .prose-lite blockquote {
+    @apply my-2 border-l-4 border-border pl-3 text-muted-foreground;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

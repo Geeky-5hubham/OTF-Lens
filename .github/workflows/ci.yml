@@ -1,0 +1,244 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "20"
+
+jobs:
+  backend:
+    name: Backend (ruff, mypy, pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: otflens
+          POSTGRES_PASSWORD: otflens-ci-only
+          POSTGRES_DB: otflens_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U otflens -d otflens_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      OTFLENS_ENV: test
+      OTFLENS_DATABASE_URL: postgresql+psycopg://otflens:otflens-ci-only@localhost:5432/otflens_test
+      OTFLENS_REDIS_URL: redis://localhost:6379/0
+      OTFLENS_CELERY_BROKER_URL: redis://localhost:6379/1
+      OTFLENS_JOBS_MODE: inline
+      OTFLENS_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else-0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.lock
+      # Assumes pyproject.toml defines a `dev` extra (ruff, mypy, pytest, ...).
+      - name: Install
+        run: |
+          pip install -r requirements.lock
+          pip install -e ".[dev]"
+      - name: Ruff (lint)
+        run: ruff check .
+      - name: Ruff (format)
+        run: ruff format --check .
+      - name: Mypy
+        run: mypy "$(python -c 'import os, otflens; print(os.path.dirname(otflens.__file__))')"
+      - name: Alembic migrations apply cleanly
+        run: alembic upgrade head
+      - name: Pytest
+        run: pytest -q
+
+  frontend:
+    name: Frontend (eslint, tsc, vitest, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: ESLint
+        run: npx eslint .
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Vitest
+        run: npx vitest run
+      - name: Build
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 7
+
+  security:
+    name: Security scans
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks scans history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: pip-audit (locked dependencies)
+        run: |
+          pip install pip-audit
+          pip-audit -r backend/requirements.lock --strict
+      - name: npm audit (production dependencies)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+      - name: Bandit (Python SAST)
+        run: |
+          pip install bandit
+          bandit -r backend -x backend/tests,backend/.venv -ll
+      - name: Gitleaks (secret scan)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Required only for organisation-owned repositories:
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+  deploy-config:
+    name: Validate deploy configs (YAML, Helm, Kustomize, Terraform, Compose)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: azure/setup-helm@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Static YAML checks (deploy/validate.py)
+        run: |
+          pip install pyyaml
+          python deploy/validate.py
+      - name: Helm lint and render
+        run: |
+          helm lint deploy/helm/otflens -f deploy/helm/otflens/values-prod.yaml --set ingress.host=otflens.example.com
+          helm template otflens deploy/helm/otflens -f deploy/helm/otflens/values-prod.yaml --set ingress.host=otflens.example.com > /dev/null
+          helm template otflens deploy/helm/otflens -f deploy/helm/otflens/values-dev.yaml > /dev/null
+      - name: Kustomize render
+        run: kubectl kustomize deploy/k8s > /dev/null
+      - name: Terraform fmt (advisory; run `terraform fmt -recursive` locally to fix)
+        working-directory: deploy/terraform
+        continue-on-error: true
+        run: terraform fmt -check -recursive
+      - name: Terraform validate
+        working-directory: deploy/terraform
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: Compose config
+        run: |
+          cp .env.example .env
+          docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.monitoring.yml config -q
+          mkdir -p secrets && for f in secret_key database_url redis_url celery_broker_url bootstrap_admin_password; do echo x > "secrets/$f.txt"; done
+          OTFLENS_IMAGE_REPO=ghcr.io/example/otf-lens OTFLENS_VERSION=0.0.0 OTFLENS_CORS_ORIGINS='["https://example.com"]' \
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+
+  docker:
+    name: Docker build + Trivy (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [backend, frontend]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: backend
+            context: backend
+          - image: frontend
+            context: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          load: true
+          push: false
+          tags: otflens/${{ matrix.image }}:ci
+          build-args: |
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+      - name: Trivy image scan (fail on fixable HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: otflens/${{ matrix.image }}:ci
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Trivy config scan (Dockerfiles / manifests / Terraform; advisory)
+        if: matrix.image == 'backend'
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          exit-code: "0"
+
+  integration:
+    name: Integration (compose + MinIO seed + smoke test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Prepare env
+        run: cp .env.example .env
+      - name: Start stack
+        run: docker compose up -d --build
+      - name: Seed demo data
+        run: docker compose --profile demo run --rm seed
+      - name: Smoke test
+        run: |
+          set -a; . ./.env; set +a
+          bash scripts/smoke-test.sh http://localhost:8080
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose --profile demo logs --no-color --tail=200
+      - name: Tear down
+        if: always()
+        run: docker compose --profile demo down -v

@@ -1,0 +1,58 @@
+# Development / test cluster (kind, minikube, k3d).
+#   helm upgrade --install otflens deploy/helm/otflens -n otflens --create-namespace -f deploy/helm/otflens/values-dev.yaml \
+#     --set secret.values.databaseUrl=... (or edit below)
+#
+# The credentials below are OBVIOUSLY DEV-ONLY and point at in-cluster test services you must
+# provide yourself (e.g. `helm install pg bitnami/postgresql`, `helm install redis bitnami/redis`).
+# Never use this file for shared or internet-facing environments.
+config:
+  env: development
+  logLevel: DEBUG
+  cookieSecure: false
+  allowPrivateEndpoints: true
+  corsOrigins: ["http://otflens.localtest.me"]
+
+secret:
+  create: true
+  values:
+    secretKey: dev-only-insecure-secret-key-change-me-0123456789abcdef
+    bootstrapAdminPassword: admin-dev-password-INSECURE
+    databaseUrl: postgresql+psycopg://otflens:otflens-dev-password-INSECURE@pg-postgresql.otflens.svc:5432/otflens
+    redisUrl: redis://redis-master.otflens.svc:6379/0
+    celeryBrokerUrl: redis://redis-master.otflens.svc:6379/1
+
+backend:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+  pdb:
+    enabled: false
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+worker:
+  replicaCount: 1
+  concurrency: 2
+  autoscaling:
+    enabled: false
+  pdb:
+    enabled: false
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+frontend:
+  replicaCount: 1
+  pdb:
+    enabled: false
+
+ingress:
+  enabled: true
+  host: otflens.localtest.me
+  tls:
+    enabled: false
+
+# Local clusters often lack a NetworkPolicy-enforcing CNI.
+networkPolicy:
+  enabled: false

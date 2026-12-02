@@ -1,0 +1,43 @@
+# OTF Lens - Teradata DDL templates (configurable per Teradata release).
+#
+# UNVERIFIED: These templates reflect the general shape of Teradata authorization / datalake DDL but were NOT
+# verified against official documentation for any specific release. The generator therefore always shows a
+# validation warning for templates with `verified: false`. Confirm the syntax in the official documentation
+# for your release, fix the template here (or via Administration > DDL templates) and set `verified: true`.
+#
+# Placeholders are filled by OTF Lens with safely-escaped values:
+#   {ident:NAME}  -> double-quoted identifier (embedded quotes doubled)
+#   {name:NAME}   -> bare identifier when it is a plain [A-Za-z_][A-Za-z0-9_]* word, otherwise double-quoted
+#   {str:NAME}    -> single-quoted string literal (embedded quotes doubled)
+# Secrets are NEVER resolved: credential placeholders are rendered as <SET_...> markers.
+schema_version: 1
+templates_version: "2026.11.0"
+
+releases:
+  default:
+    label: "Glue + S3 (from a working example supplied by the user; Teradata release not recorded)"
+    # The Glue shape below was copied from a statement the user runs successfully. Other catalog types stay unverified.
+    verified: false
+    verified_catalog_types: [glue]
+    source: "User-supplied working example (REPLACE AUTHORIZATION ... AS INVOKER TRUSTED; CREATE DATALAKE ... catalog_type ('glue'))"
+    create_authorization: |
+      REPLACE AUTHORIZATION {name:authorization_name}
+      AS INVOKER TRUSTED
+      USER {str:auth_user}
+      PASSWORD {str:auth_password};
+    create_datalake: |
+      CREATE DATALAKE {name:datalake_name}
+      EXTERNAL SECURITY INVOKER TRUSTED CATALOG {name:authorization_name},
+      EXTERNAL SECURITY INVOKER TRUSTED STORAGE {name:authorization_name}
+      USING
+      catalog_type ({str:catalog_type})
+      {catalog_clauses}
+      storage_location ({str:storage_location})
+      storage_region ({str:region})
+      TABLE FORMAT iceberg;
+    catalog_clause_templates:
+      glue: |
+        catalog_location ({str:catalog_location})
+      rest: |
+        catalog_location ({str:rest_uri})
+      filesystem: ""

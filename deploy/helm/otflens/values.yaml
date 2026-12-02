@@ -1,0 +1,212 @@
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  # e.g. eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/otflens-readonly
+  annotations: {}
+
+# ---------------------------------------------------------------------------
+# Secrets. Recommended: create the Secret yourself (External Secrets, Sealed Secrets, SOPS...)
+# and reference it here. Expected keys are configurable under secretKeys.
+# ---------------------------------------------------------------------------
+existingSecret: ""
+
+secretKeys:
+  secretKey: secret-key
+  bootstrapAdminPassword: bootstrap-admin-password
+  databaseUrl: database-url
+  redisUrl: redis-url
+  celeryBrokerUrl: celery-broker-url
+
+# DEV/TEST ONLY: let the chart render a Secret from plain values (they end up in Helm release
+# history). Ignored when existingSecret is set.
+secret:
+  create: false
+  values:
+    secretKey: ""
+    bootstrapAdminPassword: ""
+    databaseUrl: ""
+    redisUrl: ""
+    celeryBrokerUrl: ""
+
+# External managed PostgreSQL. The full SQLAlchemy URL lives in a Secret (it contains the password).
+externalDatabase:
+  # Secret holding the URL; defaults to existingSecret / the chart-created secret when empty.
+  existingSecret: ""
+  existingSecretKey: ""   # defaults to secretKeys.databaseUrl
+
+# External managed Redis (cache + Celery broker).
+externalRedis:
+  existingSecret: ""
+  existingSecretKey: ""   # defaults to secretKeys.redisUrl
+  brokerSecretKey: ""     # defaults to secretKeys.celeryBrokerUrl
+
+# ---------------------------------------------------------------------------
+# Application configuration (non-secret). Rendered into a ConfigMap as OTFLENS_* variables.
+# ---------------------------------------------------------------------------
+config:
+  env: production
+  logLevel: INFO
+  jobsMode: celery
+  cookieSecure: true
+  corsOrigins: []            # JSON list rendered from this list, e.g. ["https://otflens.example.com"]
+  allowPrivateEndpoints: false
+  endpointAllowlist: []
+  localStorageRoots: []
+  demoMode: false
+  cacheDir: /var/cache/otflens
+  otelEndpoint: ""
+  oidc:
+    enabled: false
+    issuer: ""
+    clientId: ""
+    redirectUri: ""
+    existingSecret: ""       # secret containing the client secret
+    existingSecretKey: oidc-client-secret
+  ldap:
+    enabled: false
+    server: ""
+    userDnTemplate: ""
+    useSsl: true
+  bootstrapAdminUser: admin
+  extra: {}                  # additional OTFLENS_* entries: { OTFLENS_FOO: "bar" }
+
+# ---------------------------------------------------------------------------
+# Workloads
+# ---------------------------------------------------------------------------
+backend:
+  image:
+    repository: ghcr.io/your-org/otf-lens/backend
+    tag: ""                  # defaults to .Chart.AppVersion
+    pullPolicy: IfNotPresent
+  replicaCount: 2            # ignored when autoscaling.enabled
+  resources:
+    requests: {cpu: 250m, memory: 384Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  pdb:
+    enabled: true
+    minAvailable: 1
+  cache:
+    sizeLimit: 2Gi
+  # Migrations run in a pre-install/pre-upgrade hook Job, never in replicas.
+  migrations:
+    enabled: true
+    activeDeadlineSeconds: 600
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8000"
+    prometheus.io/path: /metrics
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraEnv: []               # list of {name, value|valueFrom}
+
+worker:
+  enabled: true
+  image:
+    repository: ""           # defaults to backend.image.repository
+    tag: ""                  # defaults to backend.image.tag / appVersion
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  concurrency: 4
+  resources:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {cpu: "2", memory: 2Gi}
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 75
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+  cache:
+    sizeLimit: 4Gi
+  terminationGracePeriodSeconds: 120
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraEnv: []
+
+frontend:
+  image:
+    repository: ghcr.io/your-org/otf-lens/frontend
+    tag: ""
+    pullPolicy: IfNotPresent
+  replicaCount: 2
+  resources:
+    requests: {cpu: 50m, memory: 32Mi}
+    limits: {cpu: 250m, memory: 128Mi}
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 80
+  pdb:
+    enabled: true
+    minAvailable: 1
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+service:
+  type: ClusterIP
+  backendPort: 8000
+  frontendPort: 8080
+
+# ---------------------------------------------------------------------------
+# Ingress (ingress-nginx). A second Ingress object is rendered for the SSE path
+# (/api/v1/jobs) with buffering disabled and long timeouts.
+# ---------------------------------------------------------------------------
+ingress:
+  enabled: true
+  className: nginx
+  host: otflens.example.com
+  annotations: {}
+  tls:
+    enabled: true
+    secretName: otflens-tls
+    # cert-manager ClusterIssuer; leave empty to supply the TLS secret yourself.
+    clusterIssuer: ""
+
+networkPolicy:
+  enabled: true
+  ingressControllerNamespace: ingress-nginx
+  monitoringNamespace: monitoring
+  # CIDRs of the managed PostgreSQL / Redis endpoints.
+  dataStoreCidrs:
+    - 10.0.0.0/8
+  dataStorePorts: [5432, 6379, 6380]
+  allowHttpsEgress: true
+
+podSecurityContext:
+  backend:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  frontend:
+    runAsNonRoot: true
+    runAsUser: 101
+    runAsGroup: 101
+    fsGroup: 101
+    seccompProfile: {type: RuntimeDefault}
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]

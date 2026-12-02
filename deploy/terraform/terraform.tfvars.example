@@ -1,0 +1,34 @@
+# Copy to terraform.tfvars (git-ignored) and adjust. NOTHING is created unless you enable it.
+aws_region = "eu-west-1"
+name       = "otflens"
+
+# Cheap building blocks
+enable_ecr = true
+enable_s3  = false
+enable_iam = true
+
+# Existing buckets OTF Lens should be able to read (read-only)
+data_bucket_arns = [
+  "arn:aws:s3:::my-lakehouse-warehouse",
+]
+
+# Costly: VPC + ALB + Fargate (+ NAT). Leave false until you are ready.
+enable_network     = false
+enable_nat_gateway = false
+enable_ecs         = false
+
+# Required when enable_ecs = true
+# backend_image   = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/otflens/backend:1.2.3"
+# frontend_image  = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/otflens/frontend:1.2.3"
+# certificate_arn = "arn:aws:acm:eu-west-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+# app_secret_arns = {
+#   OTFLENS_SECRET_KEY               = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:otflens/secret-key-AbCdEf"
+#   OTFLENS_DATABASE_URL             = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:otflens/database-url-AbCdEf"
+#   OTFLENS_REDIS_URL                = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:otflens/redis-url-AbCdEf"
+#   OTFLENS_CELERY_BROKER_URL        = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:otflens/celery-broker-url-AbCdEf"
+#   OTFLENS_BOOTSTRAP_ADMIN_PASSWORD = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:otflens/admin-password-AbCdEf"
+# }
+# app_environment = {
+#   OTFLENS_COOKIE_SECURE = "true"
+#   OTFLENS_CORS_ORIGINS  = "[\"https://otflens.example.com\"]"
+# }

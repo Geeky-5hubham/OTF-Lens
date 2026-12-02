@@ -1,0 +1,30 @@
+OTF Lens {{ .Chart.AppVersion }} has been deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+{{- if .Values.ingress.enabled }}
+
+URL:  {{ if .Values.ingress.tls.enabled }}https{{ else }}http{{ end }}://{{ .Values.ingress.host }}/
+API:  {{ if .Values.ingress.tls.enabled }}https{{ else }}http{{ end }}://{{ .Values.ingress.host }}/api/v1/docs
+{{- else }}
+
+Ingress is disabled. Reach the UI with:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "otflens.fullname" . }}-frontend 8080:{{ .Values.service.frontendPort }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "otflens.fullname" . }}-backend 8000:{{ .Values.service.backendPort }}
+{{- end }}
+
+Check rollout status:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "otflens.fullname" . }}-backend
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "otflens.fullname" . }}-frontend
+{{- if .Values.worker.enabled }}
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "otflens.fullname" . }}-worker
+{{- end }}
+
+Log in with the bootstrap admin user "{{ .Values.config.bootstrapAdminUser }}" and the password stored under key
+"{{ .Values.secretKeys.bootstrapAdminPassword }}" of Secret "{{ include "otflens.appSecretName" . }}". Change it after first login.
+{{- if .Values.secret.create }}
+
+WARNING: secret.create=true stores credentials in the Helm release. Use it for dev/test only.
+{{- end }}
+{{- if not .Values.config.corsOrigins }}
+
+Note: config.corsOrigins is empty, so it defaults to https://{{ .Values.ingress.host }}.
+{{- end }}

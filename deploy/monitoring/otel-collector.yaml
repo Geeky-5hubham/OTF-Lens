@@ -1,0 +1,55 @@
+# OpenTelemetry Collector for OTF Lens (traces/metrics via OTLP).
+# Default pipeline only logs to stdout via the `debug` exporter so it works out of the box.
+# To ship telemetry elsewhere, add an exporter below (examples commented) and list it in the pipelines.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+  resource:
+    attributes:
+      - key: deployment.environment
+        value: local
+        action: upsert
+
+exporters:
+  debug:
+    verbosity: basic
+  # Prometheus scrape endpoint for OTLP metrics (add a scrape job for otel-collector:8889 if used).
+  prometheus:
+    endpoint: 0.0.0.0:8889
+  # Example: Jaeger / Tempo / any OTLP backend
+  # otlphttp/backend:
+  #   endpoint: https://otlp.example.com
+  #   headers:
+  #     authorization: "Bearer ${env:OTLP_TOKEN}"
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [prometheus]
+  telemetry:
+    logs:
+      level: info

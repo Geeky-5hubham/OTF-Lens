@@ -1,0 +1,121 @@
+# OTF Lens - SQL snippet profiles (versioned configuration data).
+# `verified: true` means the syntax is documented by the engine's official docs (see `source`).
+# `verified: false` entries are rendered with a visible warning. Missing templates are NOT invented:
+# the generator emits an explanatory comment instead. Admins can extend this file at runtime.
+#
+# Template variables: {table} (engine-specific quoted identifier), {snapshot_id}, {timestamp}, {ref},
+#   {catalog}, {namespace}, {name}, {location}
+schema_version: 1
+profiles_version: "2026.11.0"
+
+engines:
+  spark:
+    label: "Apache Spark (Iceberg runtime)"
+    quote: "backtick"      # `ident`
+    table_ref: "{catalog}.{namespace}.{name}"
+    versions:
+      - {id: "3.3+", min_iceberg: "0.14", note: "Time travel with VERSION AS OF / TIMESTAMP AS OF requires Spark 3.3+."}
+    features:
+      read_table:
+        verified: true
+        source: "https://iceberg.apache.org/docs/latest/spark-queries/"
+        sql: "SELECT * FROM {table} LIMIT 100;"
+        comment: "Plain read of the current snapshot."
+      read_snapshot:
+        verified: true
+        source: "https://iceberg.apache.org/docs/latest/spark-queries/#time-travel"
+        sql: "SELECT * FROM {table} VERSION AS OF {snapshot_id};"
+        comment: "Reads the table as of a snapshot id (Spark 3.3+)."
+      read_timestamp:
+        verified: true
+        source: "https://iceberg.apache.org/docs/latest/spark-queries/#time-travel"
+        sql: "SELECT * FROM {table} TIMESTAMP AS OF '{timestamp}';"
+        comment: "Reads the snapshot that was current at the timestamp (UTC)."
+      read_tag:
+        verified: true
+        source: "https://iceberg.apache.org/docs/latest/spark-queries/#time-travel"
+        sql: "SELECT * FROM {table} VERSION AS OF '{ref}';"
+        comment: "Tags and branches can be referenced by name with VERSION AS OF."
+      read_branch:
+        verified: true
+        source: "https://iceberg.apache.org/docs/latest/branching/"
+        sql: "SELECT * FROM {table} VERSION AS OF '{ref}';"
+        comment: "Reads the head of a branch."
+      metadata_snapshots:
+        verified: true
+        source: "https://iceberg.apache.org/docs/latest/spark-queries/#inspecting-tables"
+        sql: "SELECT * FROM {metadata_table:snapshots};"
+      metadata_manifests:
+        verified: true
+        source: "https://iceberg.apache.org/docs/latest/spark-queries/#inspecting-tables"
+        sql: "SELECT * FROM {metadata_table:manifests};"
+      metadata_files:
+        verified: true
+        source: "https://iceberg.apache.org/docs/latest/spark-queries/#inspecting-tables"
+        sql: "SELECT * FROM {metadata_table:files};"
+      metadata_history:
+        verified: true
+        source: "https://iceberg.apache.org/docs/latest/spark-queries/#inspecting-tables"
+        sql: "SELECT * FROM {metadata_table:history};"
+      metadata_refs:
+        verified: true
+        source: "https://iceberg.apache.org/docs/latest/spark-queries/#inspecting-tables"
+        sql: "SELECT * FROM {metadata_table:refs};"
+    metadata_table_style: "spark"     # {catalog}.{ns}.{name}.snapshots
+
+  trino:
+    label: "Trino (Iceberg connector)"
+    quote: "double"
+    table_ref: "{catalog}.{namespace}.{name}"
+    versions:
+      - {id: "recent", note: "Time travel clauses require a Trino release with Iceberg time travel; check your version's connector docs."}
+    features:
+      read_table:
+        verified: true
+        source: "https://trino.io/docs/current/connector/iceberg.html"
+        sql: "SELECT * FROM {table} LIMIT 100;"
+      read_snapshot:
+        verified: true
+        source: "https://trino.io/docs/current/connector/iceberg.html#time-travel-queries"
+        sql: "SELECT * FROM {table} FOR VERSION AS OF {snapshot_id};"
+      read_timestamp:
+        verified: true
+        source: "https://trino.io/docs/current/connector/iceberg.html#time-travel-queries"
+        sql: "SELECT * FROM {table} FOR TIMESTAMP AS OF TIMESTAMP '{timestamp} UTC';"
+      metadata_snapshots:
+        verified: true
+        source: "https://trino.io/docs/current/connector/iceberg.html#metadata-tables"
+        sql: "SELECT * FROM {metadata_table:snapshots};"
+      metadata_manifests:
+        verified: true
+        source: "https://trino.io/docs/current/connector/iceberg.html#metadata-tables"
+        sql: "SELECT * FROM {metadata_table:manifests};"
+      metadata_files:
+        verified: true
+        source: "https://trino.io/docs/current/connector/iceberg.html#metadata-tables"
+        sql: "SELECT * FROM {metadata_table:files};"
+      metadata_history:
+        verified: true
+        source: "https://trino.io/docs/current/connector/iceberg.html#metadata-tables"
+        sql: "SELECT * FROM {metadata_table:history};"
+      metadata_refs:
+        verified: true
+        source: "https://trino.io/docs/current/connector/iceberg.html#metadata-tables"
+        sql: "SELECT * FROM {metadata_table:refs};"
+      # read_tag / read_branch intentionally absent: availability depends on the Trino release and was not verified here.
+    metadata_table_style: "trino"     # "ns"."name$snapshots"
+
+  teradata:
+    label: "Teradata"
+    quote: "double"
+    table_ref: "{catalog}.{namespace}.{name}"
+    versions:
+      - {id: "configure", note: "Add the release you operate and verified syntax to this file."}
+    features:
+      read_table:
+        verified: false
+        source: null
+        sql: "SELECT TOP 100 * FROM {table};"
+        comment: "UNVERIFIED template: datalake/catalog qualification and OTF read syntax differ per Teradata release. Confirm against official documentation for your release."
+      # No snapshot/time-travel/branch/tag/metadata templates are shipped for Teradata: they are not verified.
+      # Add them here once confirmed, e.g.  read_snapshot: {verified: true, source: "<doc>", sql: "..."}
