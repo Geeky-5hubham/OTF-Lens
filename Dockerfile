@@ -24,7 +24,9 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /build
 COPY backend/requirements.lock ./
-RUN pip install --no-cache-dir -r requirements.lock
+# The lock is frozen on a Windows dev machine; drop Windows-only packages.
+RUN grep -viE '^(pywin32|pywinpty|pypiwin32)==' requirements.lock > /tmp/requirements.txt \
+    && pip install --no-cache-dir -r /tmp/requirements.txt
 COPY backend/ ./
 RUN pip install --no-cache-dir --no-deps .
 

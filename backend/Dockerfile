@@ -18,7 +18,9 @@ WORKDIR /build
 
 # Dependency layer: only re-runs when the lock file changes.
 COPY requirements.lock ./
-RUN pip install --no-cache-dir -r requirements.lock
+# The lock is frozen on a Windows dev machine; drop Windows-only packages.
+RUN grep -viE '^(pywin32|pywinpty|pypiwin32)==' requirements.lock > /tmp/requirements.txt \
+    && pip install --no-cache-dir -r /tmp/requirements.txt
 
 # Application layer.
 # Source tree is filtered by .dockerignore (no tests, caches, venvs).
