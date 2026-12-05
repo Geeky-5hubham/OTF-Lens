@@ -2,6 +2,7 @@
 
 ## Unreleased
 ### Added
+* Data rows viewer for Iceberg and Delta data files: paged table with column picker, exact-value filters and CSV export of the shown page. Delta rows (`GET /api/v1/delta/{ref}/files/rows`) use logical column names, include partition values and hide rows removed by deletion vectors unless `include_deleted=true` (then flagged).
 * Single-container hosting: root `Dockerfile` (web UI served by the API via `OTFLENS_FRONTEND_DIST`), Google Cloud Run + Neon guide ([docs/DEPLOY_CLOUD_RUN.md](docs/DEPLOY_CLOUD_RUN.md)) and the `Cloud Run image` workflow (build + Postgres smoke test).
 * `postgres://` / `postgresql://` database URLs (as issued by hosted Postgres providers) are mapped to the psycopg 3 driver.
 ### Security

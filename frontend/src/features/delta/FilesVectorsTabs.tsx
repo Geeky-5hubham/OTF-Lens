@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/tabs'
 import { CopyButton, KeyValue, Section } from '@/components/common/blocks'
 import { QueryBoundary } from '@/components/common/feedback'
 import { SimpleTable } from '@/components/common/SimpleTable'
+import { DataRowsViewer } from '@/components/common/DataRowsViewer'
 import { JsonViewer } from '@/components/json/JsonViewer'
 import { toastApiError } from '@/lib/errors'
 import { formatBytes, formatNumber, formatPercent, formatTs } from '@/lib/utils'
@@ -16,7 +17,7 @@ import { shortFile } from './shared'
 
 const PAGE = 50
 
-function FileDetail({ tableRef, path }: { tableRef: string; path: string }) {
+function FileDetail({ tableRef, path, version }: { tableRef: string; path: string; version: string | null }) {
   const q = useQuery({ queryKey: ['table', tableRef, 'delta', 'file', path], queryFn: () => deltaApi.fileDetail(tableRef, path) })
   const footer = useMutation({ mutationFn: () => deltaApi.footer(tableRef, path), onError: (e) => toastApiError(e, 'Could not read the Parquet footer') })
   return (
@@ -44,6 +45,14 @@ function FileDetail({ tableRef, path }: { tableRef: string; path: string }) {
             </p>
           )}
           {d.file?.deletion_vector_error && <p role="alert" className="text-xs text-destructive">Deletion vector descriptor is invalid: {d.file.deletion_vector_error}</p>}
+          <Section title="Data rows" description="Table rows held in this file: logical column names, partition values from the log, and rows removed by the deletion vector hidden unless you include them.">
+            <DataRowsViewer
+              queryKey={['table', tableRef, 'delta', 'file', path, version]}
+              filename={`${shortFile(d.path).replace(/\.[^.]+$/, '')}-rows.csv`}
+              deletionVectorAware={Boolean(d.file?.deletion_vector)}
+              fetchRows={(r) => deltaApi.fileRows(tableRef, path, { version: version ?? undefined, columns: r.columns, offset: r.offset, limit: r.limit, filters: r.filters, includeDeleted: r.includeDeleted })}
+            />
+          </Section>
           <Section title="Add / remove history">
             <SimpleTable caption="File history" dense rows={d.history} rowKey={(h, i) => `${h.version}-${h.action}-${i}`} empty="No actions found."
               columns={[
@@ -122,7 +131,7 @@ export function FilesTab({ tableRef, version }: { tableRef: string; version: str
           )}
         </QueryBoundary>
       </Section>
-      {open && <Section title="File detail"><FileDetail tableRef={tableRef} path={open} /></Section>}
+      {open && <Section title="File detail"><FileDetail tableRef={tableRef} path={open} version={version} /></Section>}
     </div>
   )
 }

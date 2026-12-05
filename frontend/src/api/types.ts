@@ -254,7 +254,7 @@ export interface ParquetInfo {
 export interface ParquetRows {
   path: string; columns: string[]; offset: number; limit: number; rows: Record<string, unknown>[]; returned: number
   row_groups_skipped_by_statistics: number; rows_scanned: number; scan_truncated: boolean
-  matching_rows?: number | null; matching_rows_lower_bound?: number | null
+  matching_rows?: number | null; matching_rows_lower_bound?: number | null; total_rows?: number | null
 }
 export interface PuffinInfo {
   path: string; size: number; header_magic: string; footer_payload_size: number; flags: unknown; properties: Record<string, string>; blob_count: number

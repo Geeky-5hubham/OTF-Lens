@@ -1,18 +1,17 @@
 import * as React from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import { filesApi } from '@/api'
 import type { DeleteInspect, FileRef, ParquetInfo, PuffinInfo } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Field, Input, Select } from '@/components/ui/input'
-import { Checkbox, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CopyButton, KeyValue } from '@/components/common/blocks'
-import { ErrorPanel, QueryBoundary } from '@/components/common/feedback'
+import { QueryBoundary } from '@/components/common/feedback'
 import { SimpleTable } from '@/components/common/SimpleTable'
+import { DataRowsViewer } from '@/components/common/DataRowsViewer'
 import { JsonViewer } from '@/components/json/JsonViewer'
-import { useCapabilities } from '@/hooks/useTable'
 import { basename, formatBytes, formatNumber, formatPercent } from '@/lib/utils'
 import { usePermission } from '@/stores'
 
@@ -78,64 +77,15 @@ function RowGroups({ info }: { info: ParquetInfo }) {
 }
 
 function RowSampler({ tableRef, path, info }: { tableRef: string; path: string; info: ParquetInfo }) {
-  const caps = useCapabilities()
-  const maxRows = caps.data?.limits.max_row_preview ?? 500
-  const names = info.schema.map((c) => c.name)
-  const [cols, setCols] = React.useState<string[]>(() => names.slice(0, 6))
-  const [filters, setFilters] = React.useState<{ col: string; val: string }[]>([])
-  const [limit, setLimit] = React.useState(Math.min(50, maxRows))
-  const [offset, setOffset] = React.useState(0)
-  const [count, setCount] = React.useState(false)
-  const m = useMutation({
-    mutationFn: (o: number) => {
-      const f: Record<string, unknown> = {}
-      for (const x of filters) if (x.col && x.val !== '') f[x.col] = /^-?\d+(\.\d+)?$/.test(x.val) ? Number(x.val) : x.val === 'true' ? true : x.val === 'false' ? false : x.val
-      return filesApi.parquetRows(tableRef, path, { columns: cols.length ? cols : undefined, offset: o, limit, filters: f, count })
-    },
-  })
-  const run = (o: number) => { setOffset(o); m.mutate(o) }
+  const names = React.useMemo(() => [...new Set(info.schema.map((c) => c.name.split('.')[0]))], [info.schema])
   return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">Bounded sample read directly from the file (max {maxRows} rows per request). Filters are exact-value matches.</p>
-      <fieldset className="rounded-md border p-2"><legend className="px-1 text-xs font-medium">Columns</legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-1">{names.map((n) => (
-          <label key={n} className="flex items-center gap-1.5 text-xs"><Checkbox checked={cols.includes(n)} onCheckedChange={(v) => setCols((c) => (v === true ? [...c, n] : c.filter((x) => x !== n)))} aria-label={`Column ${n}`} />{n}</label>
-        ))}</div>
-      </fieldset>
-      <div className="space-y-1.5">
-        {filters.map((f, i) => (
-          <div key={i} className="flex items-center gap-2">
-            <Select aria-label="Filter column" className="h-8 w-44 text-xs" value={f.col} onChange={(e) => setFilters((x) => x.map((y, j) => (j === i ? { ...y, col: e.target.value } : y)))}>{names.map((n) => <option key={n}>{n}</option>)}</Select>
-            <span className="text-xs">=</span>
-            <Input aria-label="Filter value" className="h-8 w-48 text-xs" value={f.val} onChange={(e) => setFilters((x) => x.map((y, j) => (j === i ? { ...y, val: e.target.value } : y)))} />
-            <Button size="xs" variant="ghost" onClick={() => setFilters((x) => x.filter((_, j) => j !== i))}>Remove</Button>
-          </div>
-        ))}
-        <Button size="sm" variant="outline" onClick={() => setFilters((x) => [...x, { col: names[0], val: '' }])}>Add exact-value filter</Button>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label="Rows" htmlFor="ps-limit"><Input id="ps-limit" type="number" min={1} max={maxRows} className="w-24" value={limit} onChange={(e) => setLimit(Math.max(1, Math.min(maxRows, Number(e.target.value) || 1)))} /></Field>
-        <Field label="Start at row" htmlFor="ps-off"><Input id="ps-off" type="number" min={0} className="w-28" value={offset} onChange={(e) => setOffset(Math.max(0, Number(e.target.value) || 0))} /></Field>
-        <label className="flex items-center gap-1.5 pb-2 text-xs"><Checkbox checked={count} onCheckedChange={(v) => setCount(v === true)} aria-label="Count matches" /> Count matching rows</label>
-        <Button onClick={() => run(offset)} loading={m.isPending}>Read rows</Button>
-      </div>
-      {m.isError && <ErrorPanel error={m.error} />}
-      {m.data && (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">
-            Returned {m.data.returned} row(s) · scanned {formatNumber(m.data.rows_scanned)} · row groups skipped by statistics: {m.data.row_groups_skipped_by_statistics}
-            {m.data.scan_truncated && ' · scan truncated'}
-            {m.data.matching_rows != null && ` · matching rows: ${formatNumber(m.data.matching_rows)}`}
-            {m.data.matching_rows == null && m.data.matching_rows_lower_bound != null && ` · at least ${formatNumber(m.data.matching_rows_lower_bound)} matching rows`}
-          </p>
-          <SimpleTable caption="Sampled rows" dense rows={m.data.rows} rowKey={(_, i) => i} columns={m.data.columns.map((c) => ({ key: c, header: c, cell: (r: Record<string, unknown>) => <span className="font-mono">{r[c] === null || r[c] === undefined ? '∅' : typeof r[c] === 'object' ? JSON.stringify(r[c]) : String(r[c])}</span> }))} />
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={offset <= 0 || m.isPending} onClick={() => run(Math.max(0, offset - limit))}>Previous rows</Button>
-            <Button size="sm" variant="outline" disabled={m.data.returned < limit || m.isPending} onClick={() => run(offset + limit)}>Next rows</Button>
-          </div>
-        </div>
-      )}
-    </div>
+    <DataRowsViewer
+      queryKey={['table', tableRef, 'parquet', path]}
+      allColumns={names}
+      filename={`${basename(path).replace(/\.[^.]+$/, '')}-rows.csv`}
+      note="Rows exactly as stored in this Parquet file (deletes from delete files or deletion vectors are not applied). Filters are exact-value matches."
+      fetchRows={(r) => filesApi.parquetRows(tableRef, path, { columns: r.columns, offset: r.offset, limit: r.limit, filters: r.filters })}
+    />
   )
 }
 
@@ -144,11 +94,11 @@ export function ParquetInspector({ tableRef, path }: { tableRef: string; path: s
   return (
     <QueryBoundary query={q} rows={6}>
       {(info) => (
-        <Tabs defaultValue="footer">
-          <TabsList><TabsTrigger value="footer">Footer & schema</TabsTrigger><TabsTrigger value="groups">Row groups & chunks</TabsTrigger><TabsTrigger value="rows">Row sample</TabsTrigger></TabsList>
+        <Tabs defaultValue="rows">
+          <TabsList><TabsTrigger value="rows">Data rows</TabsTrigger><TabsTrigger value="footer">Footer & schema</TabsTrigger><TabsTrigger value="groups">Row groups & chunks</TabsTrigger></TabsList>
+          <TabsContent value="rows"><RowSampler tableRef={tableRef} path={path} info={info} /></TabsContent>
           <TabsContent value="footer"><ParquetFooter info={info} /></TabsContent>
           <TabsContent value="groups"><RowGroups info={info} /></TabsContent>
-          <TabsContent value="rows"><RowSampler tableRef={tableRef} path={path} info={info} /></TabsContent>
         </Tabs>
       )}
     </QueryBoundary>

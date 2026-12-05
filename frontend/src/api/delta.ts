@@ -4,6 +4,13 @@ import type { TableInfo } from './types'
 const d = (ref: string) => `/delta/${encodeURIComponent(ref)}`
 
 export interface DeltaProtocol { min_reader_version: number | null; min_writer_version: number | null; reader_features: string[]; writer_features: string[] }
+export interface DeltaFileRows {
+  version: string; data_file: string; file_state: string; uri: string
+  columns: { name: string; type: string | null; source: 'file' | 'partition' | 'missing' }[]
+  rows: Record<string, unknown>[]; row_positions: number[]; deleted?: boolean[]
+  offset: number; limit: number; returned: number; total_rows: number | null; rows_in_file: number; deleted_rows: number
+  include_deleted: boolean; rows_scanned: number; scan_truncated: boolean
+}
 export interface DeltaSummary {
   table: TableInfo
   protocol: DeltaProtocol
@@ -163,6 +170,11 @@ export const deltaApi = {
   files: (ref: string, q: DeltaFilesQuery) => get<DeltaFilesPage>(`${d(ref)}/files`, { ...q }),
   groups: (ref: string, q: DeltaFilesQuery) => get<DeltaGroupsPage>(`${d(ref)}/files`, { ...q }),
   fileDetail: (ref: string, path: string) => get<DeltaFileDetail>(`${d(ref)}/files/detail`, { path }),
+  fileRows: (ref: string, path: string, o: { version?: string; columns?: string[]; offset?: number; limit?: number; filters?: Record<string, unknown>; includeDeleted?: boolean }) =>
+    get<DeltaFileRows>(`${d(ref)}/files/rows`, {
+      path, version: o.version, columns: o.columns, offset: o.offset, limit: o.limit,
+      filters: o.filters && Object.keys(o.filters).length ? JSON.stringify(o.filters) : undefined, include_deleted: o.includeDeleted || undefined,
+    }),
   footer: (ref: string, path: string) => get<Record<string, unknown>>(`${d(ref)}/files/parquet`, { path }),
   deletionVectors: (ref: string, version?: string) => get<DeltaDvList>(`${d(ref)}/deletion-vectors`, { version }),
   inspectVector: (ref: string, path: string, version?: string) => get<DeltaDvInspect>(`${d(ref)}/deletion-vectors/inspect`, { path, version }),

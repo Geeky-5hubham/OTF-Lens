@@ -429,6 +429,168 @@ def deletion_vector_rows(handle: DeltaTableHandle, storage: AuthorizedStorage, p
         fh.close()
 
 
+# ----------------------------------------------------------------------------- data rows
+def _to_logical(value: Any, mapping: dict[str, str], physical_prefix: str = "") -> Any:
+    """JSON-safe value with nested struct field names translated from physical to logical (column mapping)."""
+    from otflens.readers.parquet import jsonable
+
+    if not isinstance(value, dict):
+        return jsonable(value)
+    result = {}
+    for name, child in value.items():
+        physical = f"{physical_prefix}.{name}" if physical_prefix else name
+        result[mapping.get(physical, physical).rsplit(".", 1)[-1]] = _to_logical(child, mapping, physical)
+    return result
+
+
+def _deleted_in(ranges: list[tuple[int, int]], start: int, end: int) -> int:
+    """Deleted positions within [start, end)."""
+    return sum(max(0, min(b + 1, end) - max(a, start)) for a, b in ranges)
+
+
+def data_rows(handle: DeltaTableHandle, storage: AuthorizedStorage, path: str, version: str | None = None, *, offset: int = 0, limit: int = 50,
+              columns: list[str] | None = None, filters: dict[str, Any] | None = None, include_deleted: bool = False) -> dict[str, Any]:
+    """Rows of one data file as the table sees them: logical column names, partition values (which Delta does not store in the
+    file) and, unless ``include_deleted``, without rows removed by the file's deletion vector. Bounded like the Parquet preview."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    from otflens.config import get_settings
+    from otflens.errors import MalformedFile
+    from otflens.readers.delta_dv import read_deletion_vector
+    from otflens.readers.parquet import MAX_SCAN_ROWS, ParquetReader
+
+    if offset < 0:
+        raise ValidationFailed("offset must be >= 0")
+    limit = max(1, min(limit, get_settings().max_row_preview))
+    v = handle.resolve_version(version)
+    live = handle.state_at(v)[0]
+    f = live.get(path) or next((item for item in live.values() if item.uri == path), None)
+    state = "live"
+    if f is None:
+        f, is_live = _find_file(handle, path)
+        if f is None:
+            raise NotFound("No add or remove action in the loaded log references this data file")
+        state = "live" if is_live else "removed"
+    logical_to_physical = handle.physical_columns(v)
+    to_logical = {p: lg for lg, p in logical_to_physical.items()}
+    top_level = [name for name in logical_to_physical if "." not in name]
+    types: dict[str, str] = {}
+    try:
+        for field in getattr(handle.schema_at(v), "fields", None) or []:
+            t = getattr(field, "type", None)
+            types[str(getattr(field, "name", ""))] = t if isinstance(t, str) else str(getattr(t, "type", None) or (t.get("type") if isinstance(t, dict) else "complex"))
+    except Exception:  # noqa: BLE001 - types are informational only
+        types = {}
+    partition = handle.logical_partition(f)
+
+    ranges: list[tuple[int, int]] = []
+    if f.dv is not None:
+        decoded = read_deletion_vector(f.dv, handle.location, storage, max_ranges=10_000_000)
+        if not decoded.healthy:
+            raise MalformedFile("Deletion vector failed integrity checks; deleted rows cannot be reliably identified")
+        ranges = decoded.ranges
+
+    pf, fh = ParquetReader()._open(storage, f.uri)
+    try:
+        in_file = set(pf.schema_arrow.names)
+        schema_cols = top_level or [to_logical.get(n, n) for n in pf.schema_arrow.names]
+        for name in pf.schema_arrow.names:  # columns in the file that the current schema no longer has
+            if to_logical.get(name, name) not in schema_cols:
+                schema_cols.append(to_logical.get(name, name))
+
+        def source(col: str) -> str:
+            if logical_to_physical.get(col, col) in in_file:
+                return "file"
+            return "partition" if col in partition else "missing"
+
+        wanted = columns or schema_cols
+        unknown = [c for c in [*wanted, *(filters or {})] if c not in schema_cols]
+        if unknown:
+            raise ValidationFailed(f"Unknown column(s): {', '.join(dict.fromkeys(unknown))}", hint=f"Available: {', '.join(schema_cols)}")
+        filters = filters or {}
+        file_filters = {c: val for c, val in filters.items() if source(c) == "file"}
+        other_filters = {c: val for c, val in filters.items() if source(c) != "file"}
+        constant_mismatch = any((None if val is None else str(val)) != (partition.get(c) if source(c) == "partition" else None)
+                                for c, val in other_filters.items())
+        read_cols = list(dict.fromkeys(logical_to_physical.get(c, c) for c in [*wanted, *file_filters] if source(c) == "file"))
+
+        rows: list[dict[str, Any]] = []
+        positions: list[int] = []
+        deleted_flags: list[bool] = []
+        seen = scanned = 0
+        truncated = False
+        md = pf.metadata
+        cursor = 0
+        for g in range(md.num_row_groups if not constant_mismatch else 0):
+            group_rows = md.row_group(g).num_rows
+            group_end = cursor + group_rows
+            if not file_filters:
+                visible = group_rows if include_deleted else group_rows - _deleted_in(ranges, cursor, group_end)
+                if seen + visible <= offset:
+                    seen += visible
+                    cursor = group_end
+                    continue
+            if scanned >= MAX_SCAN_ROWS:
+                truncated = True
+                break
+            for batch in pf.iter_batches(batch_size=1024, row_groups=[g], columns=read_cols or [pf.schema_arrow.names[0]]):
+                n = batch.num_rows
+                scanned += n
+                deleted = [False] * n
+                for a, b in ranges:
+                    if b < cursor or a >= cursor + n:
+                        continue
+                    for p in range(max(a, cursor), min(b + 1, cursor + n)):
+                        deleted[p - cursor] = True
+                keep = pa.array([True] * n) if include_deleted else pa.array([not d for d in deleted])
+                tbl = pa.Table.from_batches([batch])
+                for c, val in file_filters.items():
+                    arr = tbl.column(logical_to_physical.get(c, c))
+                    try:
+                        target = pa.scalar(val, type=arr.type) if val is not None else None
+                    except (pa.ArrowInvalid, pa.ArrowTypeError, ValueError):
+                        target, arr = pa.scalar(str(val)), pc.cast(arr, pa.string(), safe=False)
+                    keep = pc.and_(keep, pc.is_null(arr) if target is None else pc.fill_null(pc.equal(arr, target), False))
+                idx = [i for i, k in enumerate(keep.to_pylist()) if k]
+                for i in idx:
+                    if seen >= offset and len(rows) < limit:
+                        raw = tbl.slice(i, 1).to_pylist()[0]
+                        row = {}
+                        for c in wanted:
+                            src = source(c)
+                            if src == "file":
+                                phys = logical_to_physical.get(c, c)
+                                row[c] = _to_logical(raw.get(phys), to_logical, phys)
+                            else:
+                                row[c] = partition.get(c) if src == "partition" else None
+                        rows.append(row)
+                        positions.append(cursor + i)
+                        deleted_flags.append(deleted[i])
+                    seen += 1
+                cursor += n
+                if len(rows) >= limit:
+                    break
+            cursor = group_end
+            if len(rows) >= limit:
+                break
+        total = None
+        if not filters:
+            total = md.num_rows if include_deleted else md.num_rows - _deleted_in(ranges, 0, md.num_rows)
+        out: dict[str, Any] = {
+            "version": str(v), "data_file": f.path, "file_state": state, "uri": f.uri,
+            "columns": [{"name": c, "type": types.get(c), "source": source(c)} for c in wanted],
+            "rows": rows, "row_positions": positions, "offset": offset, "limit": limit, "returned": len(rows),
+            "total_rows": total, "rows_in_file": md.num_rows, "deleted_rows": _deleted_in(ranges, 0, md.num_rows),
+            "include_deleted": include_deleted, "rows_scanned": scanned, "scan_truncated": truncated,
+        }
+        if include_deleted:
+            out["deleted"] = deleted_flags
+        return out
+    finally:
+        fh.close()
+
+
 # ----------------------------------------------------------------------------- comparison
 def _totals(files_: dict[str, DeltaFile]) -> dict[str, Any]:
     known = [f.logical_records for f in files_.values() if f.logical_records is not None]

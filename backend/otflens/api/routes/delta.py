@@ -5,6 +5,7 @@ Table overview, freshness, refresh, version picker and diagnostics jobs are shar
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 from otflens.api.deps import Page, envelope, get_db, page_params, perm
 from otflens.db.models import User
 from otflens.domain.models import TableFormat
-from otflens.errors import UnsupportedFeature
+from otflens.errors import UnsupportedFeature, ValidationFailed
 from otflens.readers.parquet import ParquetReader
 from otflens.services import delta as delta_service
 from otflens.services import delta_planners, delta_sql, resolver
@@ -80,6 +81,22 @@ def file_detail(table_ref: str, path: str, ct=Depends(delta_dep)):
 @router.get("/files/parquet", summary="Parquet footer of a data file: schema, row groups, column chunks and statistics")
 def parquet_footer(table_ref: str, path: str, max_row_groups: int = Query(200, ge=1, le=2000), ct=Depends(delta_dep)):
     return _parquet.inspect(ct.storage, delta_service.resolve_file_uri(ct.handle, path), max_row_groups=max_row_groups)
+
+
+@router.get("/files/rows", summary="Rows of a data file as the table sees them: logical names, partition values, deletion vectors applied")
+def data_rows(table_ref: str, path: str, version: str | None = None, columns: list[str] | None = Query(None), offset: int = Query(0, ge=0),
+              limit: int = Query(50, ge=1, le=10_000), filters: str | None = Query(None, description='JSON object of exact matches, e.g. {"region":"EU"}'),
+              include_deleted: bool = False, ct=Depends(delta_dep)):
+    flt: dict[str, Any] | None = None
+    if filters:
+        try:
+            flt = json.loads(filters)
+        except json.JSONDecodeError as exc:
+            raise ValidationFailed("filters must be a JSON object") from exc
+        if not isinstance(flt, dict):
+            raise ValidationFailed("filters must be a JSON object")
+    return delta_service.data_rows(ct.handle, ct.storage, path, version, offset=offset, limit=limit, columns=columns, filters=flt,
+                                   include_deleted=include_deleted)
 
 
 @router.get("/deletion-vectors", summary="Files carrying deletion vectors")

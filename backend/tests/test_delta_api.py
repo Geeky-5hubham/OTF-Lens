@@ -411,3 +411,54 @@ def test_search_includes_delta_tables_from_a_catalog(api, wh, monkeypatch):
     listing = api.get(f"/api/v1/connections/{api.conn_id}/tables", params={"namespace": "sales"}).json()["items"]
     assert listing[0]["format"] == "delta" and json.dumps(listing)
     _ = time
+
+
+# ----------------------------------------------------------------------------- data rows
+
+
+def test_data_rows_apply_deletion_vector_paging_and_filters(api, wh):
+    table = wh / "rows-dv"
+    write_deltalake(str(table), pa.table({"id": range(100), "name": [f"n{i}" for i in range(100)]}))
+    path = next(iter(current_adds(table)))
+    pq.write_table(pa.table({"id": range(100), "name": [f"n{i}" for i in range(100)]}), table / path, row_group_size=10)
+    add_deletion_vector(table, path, [0, 1, 2, 15, 99])
+    ref = open_table(api, local_to_uri(str(table)))
+    first = api.get(d(ref, "/files/rows"), params={"path": path, "limit": 5})
+    assert first.status_code == 200, first.text
+    r = first.json()
+    assert [c["name"] for c in r["columns"]] == ["id", "name"] and all(c["source"] == "file" for c in r["columns"])
+    assert [row["id"] for row in r["rows"]] == [3, 4, 5, 6, 7] and r["row_positions"] == [3, 4, 5, 6, 7]
+    assert r["total_rows"] == 95 and r["rows_in_file"] == 100 and r["deleted_rows"] == 5
+    page = api.get(d(ref, "/files/rows"), params={"path": path, "offset": 10, "limit": 4}).json()
+    assert [row["id"] for row in page["rows"]] == [13, 14, 16, 17]  # 15 is deleted
+    with_deleted = api.get(d(ref, "/files/rows"), params={"path": path, "limit": 4, "include_deleted": "true"}).json()
+    assert [row["id"] for row in with_deleted["rows"]] == [0, 1, 2, 3] and with_deleted["deleted"] == [True, True, True, False]
+    assert with_deleted["total_rows"] == 100
+    flt = api.get(d(ref, "/files/rows"), params={"path": path, "filters": json.dumps({"name": "n42"}), "columns": ["name"]}).json()
+    assert flt["rows"] == [{"name": "n42"}] and flt["row_positions"] == [42] and flt["total_rows"] is None
+    assert api.get(d(ref, "/files/rows"), params={"path": path, "filters": json.dumps({"id": 15})}).json()["rows"] == []
+    assert api.get(d(ref, "/files/rows"), params={"path": path, "columns": ["nope"]}).status_code == 422
+    assert api.get(d(ref, "/files/rows"), params={"path": path, "filters": "[1]"}).status_code == 422
+    assert api.get(d(ref, "/files/rows"), params={"path": "ghost.parquet"}).status_code == 404
+    with TestClient(api.app) as anonymous:
+        assert anonymous.get(d(ref, "/files/rows"), params={"path": path}).status_code == 401
+
+
+def test_data_rows_use_logical_names_and_partition_values(api, wh):
+    table = wh / "rows-mapped"
+    write_deltalake(str(table), pa.table({"logical_id": [7, 8], "region": ["EU", "EU"]}), partition_by=["region"])
+    path = next(iter(current_adds(table)))
+    pq.write_table(pa.table({"physical-id": [7, 8]}), table / path)
+    log = table / "_delta_log" / f"{0:020d}.json"
+    actions = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    metadata = next(action["metaData"] for action in actions if "metaData" in action)
+    schema = json.loads(metadata["schemaString"])
+    schema["fields"][0]["metadata"]["delta.columnMapping.physicalName"] = "physical-id"
+    metadata["schemaString"] = json.dumps(schema)
+    log.write_text("\n".join(json.dumps(action) for action in actions), encoding="utf-8")
+    ref = open_table(api, local_to_uri(str(table)))
+    r = api.get(d(ref, "/files/rows"), params={"path": path}).json()
+    assert {c["name"]: c["source"] for c in r["columns"]} == {"logical_id": "file", "region": "partition"}
+    assert r["rows"] == [{"logical_id": 7, "region": "EU"}, {"logical_id": 8, "region": "EU"}]
+    assert api.get(d(ref, "/files/rows"), params={"path": path, "filters": json.dumps({"region": "US"})}).json()["rows"] == []
+    assert len(api.get(d(ref, "/files/rows"), params={"path": path, "filters": json.dumps({"region": "EU"})}).json()["rows"]) == 2
