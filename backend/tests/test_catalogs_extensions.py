@@ -155,6 +155,9 @@ def test_glue_lists_open_table_formats_and_skips_other_tables(monkeypatch):
         with pytest.raises(NotFound):
             cat.list_tables(["missing"])
         assert cat.list_tables(["a", "b"]) == []
+        # metadata_location comes from Glue itself; the (unreachable) metadata file is not read while resolving
+        ice = cat.resolve_table("sales.ice")
+        assert ice.metadata_location == "s3://x/m.json" and ice.format_hint == TableFormat.ICEBERG
 
 
 def test_glue_delta_without_location_is_rejected(monkeypatch):

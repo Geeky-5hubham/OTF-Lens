@@ -7,7 +7,7 @@ from typing import Any
 from otflens.domain.models import TableFormat
 from otflens.errors import CatalogAuthError, CatalogError, NotFound, StorageError, ValidationFailed
 from otflens.plugins.base import CatalogPlugin, PluginRegistry, TableEntry
-from otflens.secure import validate_outbound_url
+from otflens.secure import redact_text, validate_outbound_url
 from otflens.storage.base import AuthorizedStorage
 from otflens.storage.paths import basename, join_uri
 
@@ -188,6 +188,11 @@ class GlueCatalogPlugin(CatalogPlugin):
                 if not location:
                     raise CatalogError(f"Glue Delta table {ident} has no storage location")
                 return TableEntry(namespace=ns, name=name, format_hint=TableFormat.DELTA, table_location=location)
+            # Iceberg tables keep their current metadata file in the Glue parameters. Using it directly avoids pyiceberg reading
+            # that file with its own S3 client, which does not get the connection's storage credentials.
+            params = {str(k).lower(): v for k, v in (glue_table.get("Parameters") or {}).items()}
+            if params.get("metadata_location"):
+                return TableEntry(namespace=ns, name=name, metadata_location=str(params["metadata_location"]), format_hint=TableFormat.ICEBERG)
             t = self.catalog.load_table((*ns, name))
         except Exception as exc:  # noqa: BLE001
             raise _map_glue_error(exc, ident) from exc
@@ -221,7 +226,8 @@ def _map_glue_error(exc: Exception, ident: str | None = None) -> Exception:
         return CatalogError(f"Glue request failed ({code})")
     if isinstance(exc, EndpointConnectionError):
         return CatalogError("Cannot reach the Glue endpoint", hint="Check the region/endpoint and network access.")
-    return CatalogError(f"Glue request failed: {type(exc).__name__}")
+    detail = redact_text(str(exc)).strip()[:300]
+    return CatalogError(f"Glue request failed: {type(exc).__name__}" + (f": {detail}" if detail else ""))
 
 
 class FilesystemCatalogPlugin(CatalogPlugin):
