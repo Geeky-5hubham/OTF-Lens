@@ -8,7 +8,7 @@ flowchart LR
   CLI[otflens CLI] --> SVC
   subgraph Backend [otflens package]
     API[FastAPI routes] --> SVC[Services: diagnostics, planners, diff, analytics, reports, teradata, sqlgen]
-    SVC --> FMT[Format plugins: Iceberg, Delta*, Hudi*]
+    SVC --> FMT[Format plugins: Iceberg, Delta, Hudi*]
     SVC --> IDX[(Per-table SQLite file index)]
     FMT --> STG[AuthorizedStorage]
     SVC --> CAT[Catalog plugins: REST, Glue, Filesystem]
@@ -43,7 +43,7 @@ flowchart LR
 users, sessions (revocable JWT ids), secrets (Fernet encrypted), connections (catalog and storage config separated; only secret *references* stored), investigations, saved_filters, favorites, recent_tables, audit_logs, settings, config_documents, retention_rule_sets, alert_channels/rules/deliveries, jobs, diagnostic_runs, golden_fixtures. Alembic migration `0001`.
 
 ## Metadata model mapping
-| Domain | Iceberg | Delta (contract) | Hudi (contract) |
+| Domain | Iceberg | Delta | Hudi (contract) |
 |--------|---------|------------------|-----------------|
 | Version | snapshot | commit (`_delta_log/N.json`) | completed instant |
 | FileRef | manifest entry data/delete file, DV | add/remove action | partitionToWriteStats |

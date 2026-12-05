@@ -455,11 +455,15 @@ def _h_sql(ctx: AssistantContext, snaps: list[SnapshotMeta]) -> Result:
     h = ctx.handle
     engine = next((e for e in ("trino", "teradata", "spark") if e in ctx.text), "spark")
     sid = str(snaps[0].snapshot_id) if snaps else ctx.snapshot_id
-    out = sqlgen.generate(h.table(), h.list_versions(), engine, snapshot_id=sid, features=["read_snapshot" if sid else "read_table", "metadata_snapshots"])
+    out = sqlgen.generate(h.table(), h.list_versions(), engine, snapshot_id=sid,
+                          catalog="<DATALAKE_NAME>" if engine == "teradata" else "iceberg",
+                          features=["read_snapshot" if sid else "read_table", "metadata_snapshots"])
     blocks = [s for s in out["snippets"] if s.get("available") and s.get("text")]
     if not blocks:
         return Result("sql", f"There is no verified SQL template for {engine} for this request. Syntax is never invented; templates can be added by an administrator.", {}, [_src("SQL generator", "/sql")])
     text = f"Here is {out['engine_label']} SQL generated from this table's metadata:\n\n" + "\n\n".join(f"```sql\n{b['text']}\n```" for b in blocks)
+    if engine == "teradata":
+        text += "\n\nReplace `<DATALAKE_NAME>` with your actual Teradata datalake name."
     if out["warnings"]:
         text += "\n\n" + "\n".join(f"> {w}" for w in out["warnings"][:2])
     return Result("sql", text, {"engine": engine, "snapshot": sid}, [_src("SQL generator", "/sql")])

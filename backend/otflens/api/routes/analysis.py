@@ -8,9 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from otflens.api.deps import audit, get_db, perm
-from otflens.api.routes.tables import ct_dep
+from otflens.api.routes.tables import any_table_dep, ct_dep
 from otflens.db.models import DiagnosticRun, RetentionRuleSet, User
-from otflens.domain.models import ConnectionProfile
+from otflens.domain.models import ConnectionProfile, TableFormat
 from otflens.errors import NotFound, ValidationFailed
 from otflens.services import analytics, diff, jobs, planners, resolver, sqlgen, teradata
 from otflens.services.analysis import snapshot_aggregates
@@ -30,6 +30,7 @@ class DiagIn(BaseModel):
 
 @router.post("/diagnostics", summary="Run diagnostics (background job by default; synchronous when background=false)")
 def run_diag(table_ref: str, body: DiagIn, request: Request, db: Session = Depends(get_db), user: User = Depends(perm("jobs:run"))):
+    resolver.load_table(db, user, table_ref)  # surfaces access and open errors before a job is queued
     if body.background:
         job_id = jobs.submit("diagnostics", {"table_ref": table_ref, "snapshot_id": body.snapshot_id, "include_storage": body.include_storage}, user.username)
         return {"job_id": job_id}
@@ -39,12 +40,13 @@ def run_diag(table_ref: str, body: DiagIn, request: Request, db: Session = Depen
 
 
 @router.get("/diagnostics/latest", summary="Most recent persisted diagnostic run")
-def latest_diag(table_ref: str, db: Session = Depends(get_db), user: User = Depends(perm("tables:read")), ct=Depends(ct_dep)):
+def latest_diag(table_ref: str, db: Session = Depends(get_db), user: User = Depends(perm("tables:read")), ct=Depends(any_table_dep)):
     row = db.scalar(select(DiagnosticRun).where(DiagnosticRun.table_ref == table_ref).order_by(DiagnosticRun.created_at.desc()).limit(1))
     if row is None:
         raise NotFound("No diagnostics have been run for this table yet", hint="POST /diagnostics first.")
+    current = ct.handle.table().metadata_location if ct.handle.format == TableFormat.DELTA else ct.handle.md.metadata_location
     return {**row.report, "run_id": row.id, "created_at": row.created_at.isoformat(),
-            "stale": row.metadata_location != ct.handle.md.metadata_location}
+            "stale": row.metadata_location != current}
 
 
 @router.get("/diagnostics/history", summary="Health score trend across persisted runs")

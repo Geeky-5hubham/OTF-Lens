@@ -16,7 +16,7 @@ export interface DiagramSnapshot {
   id: string; snapshot_id: string; ordinal: number; operation: string | null; timestamp_ms: number; is_current: boolean; refs: string[]
 }
 export interface DiagramMetadataFile {
-  id: string; path: string; name: string; version: number | null; current: boolean; missing: boolean; timestamp_ms: number | null
+  id: string; path: string; raw: string; name: string; version: number | null; current: boolean; missing: boolean; timestamp_ms: number | null
   snapshot_count: number; snapshots: DiagramSnapshot[]
 }
 export interface DiagramManifestList {

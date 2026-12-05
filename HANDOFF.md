@@ -54,7 +54,7 @@ Iceberg V1/V2/V3 parsing; manifests/entries/bounds; file index; metadata/storage
 * REST and Glue catalogs verified against HTTP/moto mocks only - never against a live catalog. S3 verified against moto server, not real AWS/MinIO.
 * LDAP/OIDC verified against mocks only.
 * **Teradata:** no release-specific support claims exist; DDL and Teradata SQL templates are marked unverified. An administrator must fill `teradata_compat` rules with sources.
-* Delta/Hudi: metadata mapping only; cannot be opened via API (by design).
+* Hudi: metadata mapping only; cannot be opened via API (by design). Delta: supported, but only verified against delta-rs-written tables and hand-built logs (see FEATURE_MATRIX row 27).
 * Celery mode + Kubernetes: derived per-table index is node-local; storage_scan/index_build run in the API pod and ingress uses cookie affinity. A shared RWX cache or sticky routing is required for multi-replica correctness. Untested in a cluster.
 * Unimplemented/pending: compose E2E run, Playwright run, performance tests at 1M+ files, accessibility audit, OpenTelemetry wiring beyond config assets (metrics/logging are implemented), Terraform/Helm execution, workflow execution, ORC/ADLS/GCS/Unity/Hive/Nessie/JDBC (extension points only), Iceberg views, in-place `Puffin` footer compression (reported as unsupported).
 * `backend/requirements.lock` contains dev tooling.

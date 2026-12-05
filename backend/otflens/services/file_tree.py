@@ -117,12 +117,17 @@ def layout_graph(handle: IcebergTableHandle, *, max_snapshots: int = 6, metadata
     errors: list[str] = []
 
     # ---- metadata files: current first, then previous versions newest -> oldest
-    files: list[dict[str, Any]] = [{"path": md.metadata_location, "snaps": {s.snapshot_id: s for s in md.snapshots}, "current": True, "missing": False,
+    files: list[dict[str, Any]] = [{"path": md.metadata_location, "raw": "metadata-json", "snaps": {s.snapshot_id: s for s in md.snapshots}, "current": True, "missing": False,
                                     "timestamp_ms": md.last_updated_ms}]
-    for entry in list(reversed(md.metadata_log))[: metadata_versions - 1]:
-        p = entry.get("metadata-file")
-        item: dict[str, Any] = {"path": p, "snaps": {}, "current": False, "missing": False, "timestamp_ms": entry.get("timestamp-ms")}
+    for index in reversed(range(len(md.metadata_log))):
+        if len(files) >= metadata_versions:
+            break
+        log_entry = md.metadata_log[index]
+        p = log_entry.get("metadata-file")
+        item: dict[str, Any] = {"path": p, "raw": f"metalog:{index}", "snaps": {}, "current": False, "missing": False, "timestamp_ms": log_entry.get("timestamp-ms")}
         try:
+            if not isinstance(p, str) or not p:
+                raise ValueError("Metadata log entry has no valid file path")
             old = parse_metadata_bytes(handle.storage.read_all(p, max_bytes=64 * 1024 * 1024), p)
             item["snaps"] = {s.snapshot_id: s for s in old.snapshots}
         except Exception as exc:  # noqa: BLE001 - shown as a missing/unreadable previous version, never fatal
@@ -148,7 +153,7 @@ def layout_graph(handle: IcebergTableHandle, *, max_snapshots: int = 6, metadata
                     "is_current": s.snapshot_id == md.current_snapshot_id,
                     "refs": [n for n, r in md.refs.items() if r.get("snapshot-id") == s.snapshot_id]}
                    for s in sorted(f["snaps"].values(), key=lambda s: (s.timestamp_ms, s.snapshot_id)) if s.snapshot_id in shown_ids]
-        nodes_md.append({"id": mid, "path": f["path"], "name": basename(f["path"] or ""), "version": metadata_file_version(f["path"] or ""), "current": f["current"],
+        nodes_md.append({"id": mid, "path": f["path"], "raw": f["raw"], "name": basename(f["path"] or ""), "version": metadata_file_version(f["path"] or ""), "current": f["current"],
                          "missing": f["missing"], "timestamp_ms": f["timestamp_ms"], "snapshot_count": len(f["snaps"]), "snapshots": circles})
 
     # ---- manifest lists and manifests (shared by reference)

@@ -306,6 +306,19 @@ def test_sql_generation_from_metadata():
     tr = sqlgen.generate(_table(), versions, "trino", snapshot_id="10")
     t2 = {s["feature"]: s["text"] for s in tr["snippets"] if s.get("available")}
     assert '"sales"."orders$snapshots"' in t2["metadata_snapshots"] and "FOR VERSION AS OF 10" in t2["read_snapshot"]
+    td = sqlgen.generate(_table(), versions, "teradata", snapshot_id="10", catalog="my_lake")
+    snippets = {s["feature"]: s for s in td["snippets"]}
+    assert snippets["read_table"]["sql"] == 'SELECT TOP 100 * FROM "my_lake"."sales"."orders";'
+    assert snippets["read_table"]["verified"] is False
+    assert snippets["read_snapshot"]["sql"] == 'SELECT TOP 100 * FROM "my_lake"."sales"."orders" FOR SNAPSHOT AS OF \'10\';'
+    assert snippets["read_snapshot"]["verified"] is False
+    assert snippets["read_timestamp"]["sql"] == 'SELECT TOP 100 * FROM "my_lake"."sales"."orders" FOR SNAPSHOT AS OF TIMESTAMP \'2023-11-14 22:13:20.000\';'
+    for feature, function in (("metadata_snapshots", "TD_SNAPSHOTS"), ("metadata_manifests", "TD_MANIFESTS"),
+                              ("metadata_history", "TD_HISTORY"), ("metadata_partitions", "TD_PARTITIONS")):
+        assert snippets[feature]["sql"] == f'SELECT * FROM TD_SYSFNLIB.{function}(ON "my_lake"."sales"."orders") AS m;'
+        assert snippets[feature]["verified"] is False
+    assert snippets["metadata_files"]["available"] is False
+    assert snippets["metadata_refs"]["available"] is False
     assert 'we"ird' not in sqlgen.quote_ident('we"ird', "double").replace('""', "")
     with pytest.raises(ValidationFailed):
         sqlgen.generate(_table(), versions, "spark", snapshot_id="999")
@@ -326,6 +339,11 @@ def test_ddl_escaping_and_no_secret_leak():
     assert "REPLACE AUTHORIZATION prod_lake_storage_auth" in script and "AS INVOKER TRUSTED" in script
     assert "catalog_location ('s3://lake/warehouse/')" in script and "storage_location ('s3://lake/warehouse/')" in script
     assert any("working user-supplied example" in w for w in out["warnings"])
+    separate = sqlgen.generate_ddl(p, authorization_name="storage_auth", catalog_authorization_name="catalog_auth")
+    assert "REPLACE AUTHORIZATION catalog_auth" in separate["script"]
+    assert "CATALOG catalog_auth," in separate["script"]
+    assert "STORAGE storage_auth" in separate["script"]
+    assert len(separate["statements"]) == 3
     rest = sqlgen.generate_ddl(ConnectionProfile(name="r", catalog_type="rest", catalog_config={"uri": "https://cat.example.com"}, storage_type="s3",
                                                   storage_config={"region": "us-east-1"}, allowed_prefixes=["s3://b/w/"]))
     assert any("UNVERIFIED" in w for w in rest["warnings"])  # only the Glue shape is confirmed

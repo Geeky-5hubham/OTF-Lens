@@ -366,7 +366,8 @@ def test_admin_settings_and_compat_rules_override(client):
 def test_capabilities_and_missing_table_errors(client):
     caps = client.get("/api/v1/capabilities").json()
     assert any(f["format"] == "iceberg" and f["status"] == "supported" for f in caps["formats"])
-    assert any(f["format"] == "delta" and f["status"] == "contract-only" for f in caps["formats"])
+    assert any(f["format"] == "delta" and f["status"] == "supported" for f in caps["formats"])
+    assert any(f["format"] == "hudi" and f["status"] == "contract-only" for f in caps["formats"])
     cid = client.get("/api/v1/connections").json()["items"][0]["id"]
     r = client.post("/api/v1/tables/open", json={"connection_id": cid, "ident": "sales.nope"})
     assert r.status_code == 404 and r.json()["error"]["hint"]

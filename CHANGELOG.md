@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+### Added
+* Single-container hosting: root `Dockerfile` (web UI served by the API via `OTFLENS_FRONTEND_DIST`), Google Cloud Run + Neon guide ([docs/DEPLOY_CLOUD_RUN.md](docs/DEPLOY_CLOUD_RUN.md)) and the `Cloud Run image` workflow (build + Postgres smoke test).
+* `postgres://` / `postgresql://` database URLs (as issued by hosted Postgres providers) are mapped to the psycopg 3 driver.
+### Security
+* Non-admin users can no longer reference, list or overwrite other users' stored `secret://` values.
+* `OTFLENS_ALLOW_SERVER_SECRET_REFS=false` (set in the all-in-one image) limits `env://` / `local://` references in connections to administrators.
+
 ## 0.1.0 - initial release
 ### Added
 * Iceberg V1/V2/V3 metadata engine: metadata.json, manifest lists, manifests, entries, bounds decoding, deletion vectors, Puffin, Parquet reader, delete-file readers.
@@ -12,6 +20,7 @@
 * RBAC, local/LDAP/OIDC authentication, audit log, alerts (Slack/Teams/webhook), reports (HTML/PDF), exports, golden fixtures, CLI, REST API.
 * Demo Mode: generated V1/V2/V3 tables plus failure scenarios.
 * React frontend, Docker/Compose, Kubernetes, Helm, Terraform, GitHub Actions, monitoring assets.
-* Delta Lake and Hudi extension contracts with fixtures (contract-only).
+* Hudi extension contract with fixtures (contract-only).
+* Delta Lake explorer (read-only): transaction log with checkpoints, deletion vectors, comparisons, diagnostics, what-if planners, Glue discovery, Spark/Trino and unverified Teradata SQL templates. Iceberg-only features return a clear "not available for delta tables" error.
 ### Known gaps
 See [HANDOFF.md](HANDOFF.md).

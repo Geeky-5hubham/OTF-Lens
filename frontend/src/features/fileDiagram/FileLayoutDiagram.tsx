@@ -163,7 +163,7 @@ export function FileLayoutDiagram({ graph, pickedSnapshot, focus, onFocus }: { g
           <AlertTriangle className="mt-0.5 h-4 w-4 text-warning" aria-hidden />
           <div>
             {t.snapshots && <p>Showing the newest {graph.manifest_lists.length} of {t.total_snapshots} known snapshots.</p>}
-            {t.manifests && <p>Some manifests are not drawn (diagram limit). Use the tree view for the full list.</p>}
+            {t.manifests && <p>Some manifests are not drawn (diagram limit). Use File lineage for the full list.</p>}
             {graph.errors.map((e) => <p key={e}>{e}</p>)}
           </div>
         </div>

@@ -64,7 +64,7 @@ export interface ConnectionInput {
 export interface TestStage { stage: string; status: 'ok' | 'failed' | 'skipped' | string; message?: string | null; hint?: string | null; details?: Record<string, unknown> | null }
 export interface ConnectionTestResult { ok: boolean; stages: TestStage[]; [k: string]: unknown }
 export interface NamespaceItem { namespace: string[]; name: string }
-export interface CatalogTable { ident: string; name: string; namespace: string[]; table_ref: string; metadata_location: string | null }
+export interface CatalogTable { ident: string; name: string; namespace: string[]; table_ref: string; metadata_location: string | null; format?: string | null }
 export interface SearchHit {
   connection_id: number; connection: string; ident: string; table_ref: string
   format?: string; format_version?: number; last_updated_ms?: number | null; location?: string
@@ -350,6 +350,12 @@ export interface DeleteImpact {
   ranked_files: { path: string; partition: string; records: number; size: number; position_deletes: number; deletion_vector_deletes: number; equality_delete_files: number; equality_delete_rows_upper_bound: number; estimated_deleted_rows: number | null; known_deleted_rows: number; known_deleted_fraction: number }[]
   delete_files: { total: number; position: number; equality: number; deletion_vectors: number }
   position_delete_files_scanned: number; unattributed_position_delete_rows: number; notes: string[]
+}
+export interface LegacyEmptyDeleteImpact {
+  snapshot_id: string | null
+  total_data_files_with_deletes: 0
+  ranked_files: []
+  notes: string[]
 }
 
 // ---------------------------------------------------------------- diffs / compare

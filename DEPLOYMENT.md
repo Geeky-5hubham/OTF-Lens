@@ -1,9 +1,11 @@
 # OTF Lens deployment guide
 
-Pick the path that fits; all of them use the same two images (`backend` - also the worker - and `frontend`).
+Pick the path that fits; all of them use the same two images (`backend` - also the worker - and `frontend`),
+except the single-container host, which uses the all-in-one root [`Dockerfile`](Dockerfile).
 
 | Path | When | Guide |
 | --- | --- | --- |
+| Google Cloud Run + Neon (one container, auto-deploy from GitHub) | always-on team instance at minimal cost | [docs/DEPLOY_CLOUD_RUN.md](docs/DEPLOY_CLOUD_RUN.md) |
 | Local (Compose) | try it, develop | [DOCKER.md](DOCKER.md) |
 | Compose "prod" | single host / small team | below + [DOCKER.md](DOCKER.md) |
 | Kubernetes manifests | you own kustomize/GitOps | [KUBERNETES.md](KUBERNETES.md) |
@@ -130,7 +132,9 @@ disposable. Store dumps encrypted, keep several generations, and rehearse a rest
 All settings are `OTFLENS_*` environment variables (see `.env.example`, `deploy/k8s/configmap.yaml`,
 Helm `config.*`). Required in production: `OTFLENS_SECRET_KEY`, `OTFLENS_DATABASE_URL`, `OTFLENS_REDIS_URL`
 (and `OTFLENS_CELERY_BROKER_URL` with `JOBS_MODE=celery`), `OTFLENS_COOKIE_SECURE=true`, explicit
-`OTFLENS_CORS_ORIGINS`. Keep `OTFLENS_ALLOW_PRIVATE_ENDPOINTS=false` outside the local demo.
+`OTFLENS_CORS_ORIGINS`. Keep `OTFLENS_ALLOW_PRIVATE_ENDPOINTS=false` outside the local demo. On a shared or public
+instance set `OTFLENS_ALLOW_SERVER_SECRET_REFS=false` so only administrators can use `env://` / `local://` references
+(the all-in-one image does). `OTFLENS_FRONTEND_DIST` makes the API serve a built web UI from that directory.
 
 ## 8. CI/CD
 

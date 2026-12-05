@@ -217,9 +217,12 @@ def t_sql(ctx, args):
     sid = args.get("snapshot_id")
     snap = _snap(ctx, sid) if sid else None
     out = sqlgen.generate(ctx.handle.table(), ctx.handle.list_versions(), engine, snapshot_id=str(snap.snapshot_id) if snap else ctx.snapshot_id,
+                          catalog="<DATALAKE_NAME>" if engine == "teradata" else "iceberg",
                           features=["read_snapshot" if (snap or ctx.snapshot_id) else "read_table", "metadata_snapshots"])
     blocks = [s["sql"] for s in out["snippets"] if s.get("available") and s.get("sql")]
     text = "\n\n".join(blocks) if blocks else f"No verified SQL template exists for {engine} for this request (syntax is not invented)."
+    if blocks and engine == "teradata":
+        text += "\nReplace <DATALAKE_NAME> with the actual Teradata datalake name. The templates are unverified."
     return base.Result("sql", text, {"engine": engine, "warnings": out["warnings"][:3]}, [base._src("SQL generator", "/sql")])
 
 

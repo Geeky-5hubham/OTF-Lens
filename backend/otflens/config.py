@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     endpoint_allowlist: list[str] = []  # hostnames explicitly allowed even if private (e.g. minio)
     local_storage_roots: list[str] = []  # directories readable through the local storage plugin
     secret_files_dir: str | None = None  # root for local:// secret refs
+    # whether non-admin users may put env:// / local:// references (server-side values) in connections; disable on shared/public hosts
+    allow_server_secret_refs: bool = True
 
     # demo
     demo_mode: bool = False
@@ -79,6 +81,9 @@ class Settings(BaseSettings):
 
     compat_rules_path: str | None = None  # admin-supplied override of the Teradata rules file
 
+    # built web UI (frontend/dist) served by the API itself, for single-container hosting
+    frontend_dist: str | None = None
+
     # optional assistant language model. provider: "bedrock" (AWS Bedrock Converse API) or "openai" (any OpenAI-compatible endpoint).
     # Unset model = rule-based assistant only.
     llm_provider: str = "openai"
@@ -94,6 +99,15 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 1200
     llm_max_steps: int = 6  # tool-calling rounds per question
     llm_max_tool_chars: int = 7000
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, v: str) -> str:
+        # Hosted Postgres providers hand out postgres:// or postgresql:// URLs; only the psycopg 3 driver is installed.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
     @property
     def is_production(self) -> bool:

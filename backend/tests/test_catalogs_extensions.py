@@ -9,7 +9,13 @@ from conftest import build_v2_table, make_rows, storage_for
 
 from otflens.catalogs import FilesystemCatalogPlugin, GlueCatalogPlugin, RestCatalogPlugin
 from otflens.demo.fixtures import DataFileSpec
-from otflens.errors import CatalogAuthError, CatalogError, NotFound, SsrfBlocked, UnsupportedFeature
+from otflens.errors import (
+    CatalogAuthError,
+    CatalogError,
+    NotFound,
+    SsrfBlocked,
+    UnsupportedFeature,
+)
 from otflens.plugins.base import get_registry
 
 
@@ -92,6 +98,84 @@ def test_glue_catalog_with_moto(wh, monkeypatch):
             cat.resolve_table("sales.missing")
 
 
+@pytest.mark.parametrize("parameters", [
+    {"table_type": "DELTA"},
+    {"spark.sql.sources.provider": "delta"},
+    {"table_format": "deltalake", "delta.minReadVersion": "1", "delta.minWriteVersion": "2", "delta.columnMapping.mode": "name"},  # as written by Teradata
+])
+def test_glue_resolves_and_opens_a_delta_table(wh, monkeypatch, parameters):
+    from delta_fixtures import build_delta_table
+    from moto import mock_aws
+
+    from otflens.domain.models import ConnectionProfile, TableFormat
+    from otflens.services.table_service import open_handle
+    from otflens.storage.paths import local_to_uri
+
+    fx = build_delta_table(wh, "glue_delta", dv=False, checkpoint=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    with mock_aws():
+        import boto3
+
+        glue = boto3.client("glue", region_name="us-east-1")
+        glue.create_database(DatabaseInput={"Name": "sales"})
+        glue.create_table(DatabaseName="sales", TableInput={"Name": "delta_orders", "Parameters": parameters, "StorageDescriptor": {"Location": fx.uri}})
+        cat = GlueCatalogPlugin({"region": "us-east-1"}, lambda r: "")
+        entry = cat.resolve_table("sales.delta_orders")
+        assert entry.format_hint == TableFormat.DELTA and entry.table_location == fx.uri
+        p = ConnectionProfile(name="c", catalog_type="glue", storage_type="local")
+        handle, scoped = open_handle(p, lambda r: "", "sales.delta_orders", storage=storage_for(wh, local_to_uri(str(wh))), catalog=cat)
+        assert handle.format == TableFormat.DELTA and handle.table().ident == "sales.delta_orders" and handle.table().namespace == ["sales"]
+        assert handle.storage is scoped and scoped.allowed_prefixes[0] == fx.uri
+
+
+def test_glue_lists_open_table_formats_and_skips_other_tables(monkeypatch):
+    from moto import mock_aws
+
+    from otflens.domain.models import TableFormat
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    with mock_aws():
+        import boto3
+
+        glue = boto3.client("glue", region_name="us-east-1")
+        glue.create_database(DatabaseInput={"Name": "sales"})
+        glue.create_table(DatabaseName="sales", TableInput={"Name": "ice", "Parameters": {"table_type": "ICEBERG", "metadata_location": "s3://x/m.json"}})
+        glue.create_table(DatabaseName="sales", TableInput={"Name": "dl", "Parameters": {"table_type": "delta"}, "StorageDescriptor": {"Location": "s3://lake/dl"}})
+        glue.create_table(DatabaseName="sales", TableInput={"Name": "td_delta", "Parameters": {"table_format": "deltalake", "delta.minReadVersion": "1"}, "StorageDescriptor": {"Location": "s3://lake/td"}})
+        glue.create_table(DatabaseName="sales", TableInput={"Name": "hive", "Parameters": {"classification": "parquet"}})
+        cat = GlueCatalogPlugin({"region": "us-east-1"}, lambda r: "")
+        entries = {e.name: e for e in cat.list_tables(["sales"])}
+        assert set(entries) == {"ice", "dl", "td_delta"}
+        assert entries["ice"].format_hint == TableFormat.ICEBERG and entries["dl"].format_hint == TableFormat.DELTA and entries["td_delta"].format_hint == TableFormat.DELTA
+        assert entries["dl"].table_location == "s3://lake/dl" and entries["td_delta"].table_location == "s3://lake/td"
+        with pytest.raises(NotFound):
+            cat.list_tables(["missing"])
+        assert cat.list_tables(["a", "b"]) == []
+
+
+def test_glue_delta_without_location_is_rejected(monkeypatch):
+    from moto import mock_aws
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    with mock_aws():
+        import boto3
+
+        glue = boto3.client("glue", region_name="us-east-1")
+        glue.create_database(DatabaseInput={"Name": "sales"})
+        glue.create_table(DatabaseName="sales", TableInput={
+            "Name": "delta_orders", "Parameters": {"table_type": "DELTA"},
+        })
+        cat = GlueCatalogPlugin({"region": "us-east-1"}, lambda r: "")
+        with pytest.raises(CatalogError, match="no storage location"):
+            cat.resolve_table("sales.delta_orders")
+
+
 def test_glue_without_credentials_gives_actionable_error(monkeypatch, tmp_path):
     for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE"):
         monkeypatch.delenv(k, raising=False)
@@ -149,37 +233,6 @@ def _write(root, rel, text):
     p.write_text(text, encoding="utf-8")
 
 
-def test_delta_contract_maps_into_domain_model(wh):
-    from otflens.storage.paths import local_to_uri
-
-    root = wh / "delta_tbl"
-    schema = {"type": "struct", "fields": [{"name": "id", "type": "long", "nullable": False, "metadata": {}},
-                                          {"name": "region", "type": "string", "nullable": True, "metadata": {}}]}
-    c0 = [{"protocol": {"minReaderVersion": 1, "minWriterVersion": 2}},
-          {"metaData": {"id": "abc-123", "schemaString": json.dumps(schema), "partitionColumns": ["region"], "configuration": {"delta.appendOnly": "false"}}},
-          {"add": {"path": "region=EU/part-0.parquet", "size": 100, "partitionValues": {"region": "EU"}, "stats": json.dumps({"numRecords": 10})}},
-          {"commitInfo": {"timestamp": 1000, "operation": "WRITE"}}]
-    c1 = [{"remove": {"path": "region=EU/part-0.parquet"}}, {"add": {"path": "region=EU/part-1.parquet", "size": 120, "partitionValues": {"region": "EU"}}},
-          {"commitInfo": {"timestamp": 2000, "operation": "OPTIMIZE"}}]
-    _write(root, "_delta_log/00000000000000000000.json", "\n".join(json.dumps(a) for a in c0))
-    _write(root, "_delta_log/00000000000000000001.json", "\n".join(json.dumps(a) for a in c1))
-    loc = local_to_uri(str(root))
-    reg = get_registry()
-    storage = storage_for(wh, loc)
-    det = reg.detect(storage, loc)
-    assert det and det.format.value == "delta"
-    plugin = reg.formats[det.format]
-    assert plugin.status == "contract-only"
-    h = plugin.load_table(storage, loc)
-    t = h.table()
-    assert t.format.value == "delta" and t.table_uuid == "abc-123" and [f.name for f in t.schemas[0].fields] == ["id", "region"]
-    assert t.schemas[0].fields[0].required and t.partition_specs[0].fields[0].name == "region"
-    vs = h.list_versions()
-    assert [v.operation for v in vs] == ["WRITE", "OPTIMIZE"] and vs[1].parent_id == "0" and vs[1].total_data_files == 1
-    assert [f.path.rsplit("/", 1)[-1] for f in h.list_files("0")] == ["part-0.parquet"]
-    assert [f.path.rsplit("/", 1)[-1] for f in h.list_files()] == ["part-1.parquet"]
-
-
 def test_hudi_contract_maps_timeline(wh):
     from otflens.storage.paths import local_to_uri
 
@@ -205,8 +258,9 @@ def test_contract_only_format_is_not_openable_through_service(wh):
     from otflens.services.table_service import open_handle
     from otflens.storage.paths import local_to_uri
 
-    root = wh / "delta2"
-    _write(root, "_delta_log/00000000000000000000.json", json.dumps({"metaData": {"id": "x", "schemaString": json.dumps({"fields": []})}}))
+    root = wh / "hudi2"
+    _write(root, ".hoodie/hoodie.properties", "hoodie.table.name=trips\nhoodie.table.version=6\n")
+    _write(root, ".hoodie/20261101080000000.commit", json.dumps({"partitionToWriteStats": {}}))
     p = ConnectionProfile(name="c", catalog_type="path", storage_type="local", allowed_prefixes=[local_to_uri(str(wh))])
     with pytest.raises(UnsupportedFeature) as e:
         open_handle(p, lambda r: "", local_to_uri(str(root)))

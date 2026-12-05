@@ -3,32 +3,55 @@ import { Check, Copy, Link2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tabs'
 import { Card, CardContent } from '@/components/ui/card'
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { absoluteUrl, copyText, cn } from '@/lib/utils'
 import { notify } from '@/stores'
 
+function ManualCopyDialog({ text, onClose }: { text: string | null; onClose: () => void }) {
+  return (
+    <Dialog open={text !== null} onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Copy manually</DialogTitle>
+          <DialogDescription>Automatic copying was blocked by your browser. Select the text and press Ctrl+C (or Cmd+C on Mac). Clipboard access may require HTTPS.</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          <textarea aria-label="Text to copy" readOnly value={text ?? ''} autoFocus onFocus={(e) => e.currentTarget.select()} className="min-h-32 w-full rounded-md border bg-background p-2 font-mono text-sm" />
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function CopyButton({ text, label = 'Copy', className, size = 'icon-sm', showLabel }: { text: string | (() => string); label?: string; className?: string; size?: 'icon-sm' | 'icon' | 'sm' | 'xs'; showLabel?: boolean }) {
   const [done, setDone] = React.useState(false)
+  const [manualText, setManualText] = React.useState<string | null>(null)
   const onClick = async () => {
     const value = typeof text === 'function' ? text() : text
     if (await copyText(value)) {
       setDone(true)
       setTimeout(() => setDone(false), 1500)
-    } else notify.error('Could not copy to clipboard')
+    } else setManualText(value)
   }
   return (
+    <>
     <Tooltip content={done ? 'Copied' : label}>
       <Button variant="ghost" size={showLabel ? 'xs' : size} className={className} onClick={() => void onClick()} aria-label={label}>
         {done ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
         {showLabel && <span>{done ? 'Copied' : label}</span>}
       </Button>
     </Tooltip>
+    <ManualCopyDialog text={manualText} onClose={() => setManualText(null)} />
+    </>
   )
 }
 
 /** Copies a permalink (current location by default) to the clipboard. */
 export function CopyLinkButton({ path, label = 'Copy link', className }: { path?: string; label?: string; className?: string }) {
   const [done, setDone] = React.useState(false)
+  const [manualText, setManualText] = React.useState<string | null>(null)
   return (
+    <>
     <Button
       variant="outline"
       size="sm"
@@ -39,11 +62,13 @@ export function CopyLinkButton({ path, label = 'Copy link', className }: { path?
           setDone(true)
           notify.success('Link copied', url)
           setTimeout(() => setDone(false), 1500)
-        } else notify.error('Could not copy link')
+        } else setManualText(url)
       }}
     >
       {done ? <Check className="h-3.5 w-3.5 text-success" /> : <Link2 className="h-3.5 w-3.5" />} {label}
     </Button>
+    <ManualCopyDialog text={manualText} onClose={() => setManualText(null)} />
+    </>
   )
 }
 

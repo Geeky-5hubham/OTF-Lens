@@ -181,7 +181,7 @@ export default function ReportsPage() {
   const ref = useTableRef()
   return (
     <div className="space-y-4 p-4">
-      <PageHeader title="Reports & exports" description="Generate shareable reports, export metadata, and create golden fixtures for regression checks." />
+      <PageHeader title="Reports & exports" description="Download a point-in-time table report to share, export metadata for analysis, or save a golden baseline for regression checks. Unlike an investigation, a report is a downloaded artifact, not a bookmark to resume your view." />
       <Tabs defaultValue="reports">
         <TabsList><TabsTrigger value="reports">Reports</TabsTrigger><TabsTrigger value="exports">Exports</TabsTrigger><TabsTrigger value="golden">Golden metadata</TabsTrigger></TabsList>
         <TabsContent value="reports"><ReportSection tableRef={ref} /></TabsContent>

@@ -135,3 +135,15 @@ def test_delete_impact_ranking(wh):
     assert ranked[0]["known_deleted_fraction"] == pytest.approx(20 / 100)
     assert {r["path"] for r in ranked} == set(files)
     assert res["delete_files"]["deletion_vectors"] == 2 and res["delete_files"]["position"] == 1
+
+
+def test_delete_impact_without_delete_files_has_complete_response(wh):
+    t = build_v2_table(wh, name="no_deletes")
+    h, storage = load_handle(wh, t)
+    res = planners.analyze_delete_impact(h, storage)
+    assert res["total_data_files"] == len(t.live_data_files())
+    assert res["total_data_files_with_deletes"] == 0
+    assert res["delete_files"] == {"total": 0, "position": 0, "equality": 0, "deletion_vectors": 0}
+    assert res["position_delete_files_scanned"] == 0
+    assert res["unattributed_position_delete_rows"] == 0
+    assert res["ranked_files"] == []

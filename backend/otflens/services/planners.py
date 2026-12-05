@@ -412,7 +412,16 @@ def analyze_delete_impact(handle: IcebergTableHandle, storage=None, *, snapshot_
     deletes = _delete_index(idx, snap.snapshot_id)
     flat = [d for ds in deletes.values() for d in ds]
     if not flat:
-        return {"snapshot_id": str(snap.snapshot_id), "ranked_files": [], "total_data_files_with_deletes": 0, "notes": ["No delete files in this snapshot."]}
+        return {
+            "snapshot_id": str(snap.snapshot_id),
+            "total_data_files": sum(1 for _ in idx.iter_live(snap.snapshot_id, ["data"])),
+            "total_data_files_with_deletes": 0,
+            "ranked_files": [],
+            "delete_files": {"total": 0, "position": 0, "equality": 0, "deletion_vectors": 0},
+            "position_delete_files_scanned": 0,
+            "unattributed_position_delete_rows": 0,
+            "notes": ["No delete files in this snapshot."],
+        }
     # exact per-file counts: deletion vectors (cardinality) and single-target position deletes come straight from metadata
     pos_counts: dict[str, int] = defaultdict(int)
     dv_counts: dict[str, int] = defaultdict(int)

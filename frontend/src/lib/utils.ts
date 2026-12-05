@@ -99,22 +99,28 @@ export function triggerDownload(filename: string, content: string, mime = 'text/
 
 export async function copyText(text: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    try {
-      const ta = document.createElement('textarea')
-      ta.value = text
-      ta.style.position = 'fixed'
-      ta.style.opacity = '0'
-      document.body.appendChild(ta)
-      ta.select()
-      const ok = document.execCommand('copy')
-      ta.remove()
-      return ok
-    } catch {
-      return false
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
     }
+  } catch {
+    // Try the legacy copy method when clipboard access is denied.
+  }
+  const ta = document.createElement('textarea')
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  try {
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.focus()
+    ta.select()
+    return document.execCommand('copy')
+  } catch {
+    return false
+  } finally {
+    ta.remove()
+    active?.focus()
   }
 }
 

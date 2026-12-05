@@ -91,6 +91,7 @@ class TableEntry:
     name: str
     metadata_location: str | None = None
     format_hint: TableFormat | None = None
+    table_location: str | None = None
 
     @property
     def ident(self) -> str:

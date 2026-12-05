@@ -1,6 +1,6 @@
 import { apiUrl, get, post, type Query } from './client'
 import type {
-  CommitActivity, CompactionPlan, DdlInput, DdlResult, DeleteImpact, DiagnosticsHistoryItem, DiagnosticsReport, FileAnalytics, Growth, MetadataDiff,
+  CommitActivity, CompactionPlan, DdlInput, DdlResult, DeleteImpact, LegacyEmptyDeleteImpact, DiagnosticsHistoryItem, DiagnosticsReport, FileAnalytics, Growth, MetadataDiff,
   Predicate, RetentionCompare, RetentionPlan, RetentionRules, RuleSet, ScanPlan, SnapshotDiff, SqlEngines, SqlResult, TableComparison, TdCompatibility,
   TdInsights, TeradataReleases,
 } from './types'
@@ -28,7 +28,7 @@ export const plannersApi = {
   saveRuleSet: (ref: string, name: string, rules: RetentionRules) => post<RuleSet>(`${t(ref)}/planners/retention/rule-sets`, { name, rules }),
   compareRuleSets: (ref: string, a: number, b: number) => post<RetentionCompare>(`${t(ref)}/planners/retention/compare`, undefined, { a, b }),
   compaction: (ref: string, body: { target_bytes?: number; min_input_files: number; snapshot_id?: string | null }) => post<CompactionPlan>(`${t(ref)}/planners/compaction`, body),
-  deleteImpact: (ref: string, snapshot_id?: string, limit = 100) => get<DeleteImpact>(`${t(ref)}/planners/delete-impact`, { snapshot_id, limit }),
+  deleteImpact: (ref: string, snapshot_id?: string, limit = 100) => get<DeleteImpact | LegacyEmptyDeleteImpact>(`${t(ref)}/planners/delete-impact`, { snapshot_id, limit }),
 }
 
 export const diffApi = {

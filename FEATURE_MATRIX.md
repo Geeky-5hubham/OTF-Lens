@@ -30,7 +30,8 @@ Legend: **V** verified by automated tests (backend: 94 pytest; frontend: 18 vite
 | 24 | REST API (OpenAPI, pagination, errors, rate limit), CLI, SSE jobs, Celery worker | V (inline jobs) | Celery path: I (not run against Redis) |
 | 25 | Demo Mode (generated tables + failure scenarios) | V | |
 | 26 | Frontend app (all 17 sections) | P | builds and lints clean; served via Vite and login through the proxy verified; page-level UI behaviour not browser-tested |
-| 27 | Delta Lake / Hudi | P | contract-only: metadata mapping + fixtures; cannot be opened via API |
+| 27 | **Delta Lake** explorer: JSON commits + classic (single/multipart) checkpoints, deletion vectors (file `u`/`p` and inline `i`, CRC/size/cardinality checks), tombstones, schema + partition evolution, column mapping, version comparison, analytics, storage comparison, 15 diagnostics, scan/OPTIMIZE/VACUUM/DELETE planners, Spark/Trino and Teradata SQL templates | V (delta-rs-written tables; file lists at every version and row totals cross-checked with delta-rs; hand-built logs for edge cases) | Teradata SQL examples are unverified and require a DATALAKE name; version time travel depends on release support and historical file availability. **X**: v2 checkpoints, catalog-managed tables, `stats_parsed`-only checkpoints, row preview, assistant, reports, golden baselines. Delta files whose deletion vectors delta-rs cannot write were hand-crafted |
+| 27b | Hudi | P | contract-only: metadata mapping + fixtures; cannot be opened via API |
 | 28 | ADLS, GCS, ORC, Unity/Hive/Nessie/JDBC, Iceberg views | X | extension points only |
 | 29 | Dockerfiles, Compose (3 files), nginx | B | written, not built/run (no Docker here) |
 | 30 | Kubernetes, Helm, Terraform | B | written; static structure checks only |

@@ -18,7 +18,6 @@ export function RawInspector({ tableRef, nodeId, loadedAt }: { tableRef: string;
     queryKey: ['table', tableRef, 'raw', nodeId, limit, loadedAt],
     queryFn: () => tablesApi.raw(tableRef, nodeId!, limit),
     enabled: !!nodeId,
-    placeholderData: (p) => p,
   })
   if (!nodeId) return <EmptyState title="Nothing selected" description="Select a node in the tree to inspect its raw JSON." className="m-3" />
   if (q.isPending) return <div className="p-3"><LoadingBlock rows={6} /></div>

@@ -46,7 +46,7 @@ function InvestigationList() {
   const mine = (i: Investigation) => user?.role === 'admin' || i.owner === user?.username
   return (
     <div className="p-4">
-      <PageHeader title="Investigations" icon={<Search className="h-5 w-5" />} description="Saved analysis contexts: table, snapshot, selected nodes, filters, comparisons, diagnostics summary and notes. Save one from any table page with “Save investigation”." />
+      <PageHeader title="Investigations" icon={<Search className="h-5 w-5" />} description="Save a bookmark of your analysis so you or a teammate can resume it later. Open a table, select a snapshot or view, then choose “Save investigation” in the table header. Sharing an investigation does not grant access to its connection." />
       {q.isPending ? <LoadingBlock rows={3} /> : q.isError ? <ErrorPanel error={q.error} onRetry={() => void q.refetch()} /> : q.data.length === 0 ? (
         <EmptyState title="No investigations yet" description={canWrite ? 'Open a table, set up filters or comparisons, then click “Save investigation” in the header.' : 'Your role is read-only for investigations; shared ones appear here.'} />
       ) : (

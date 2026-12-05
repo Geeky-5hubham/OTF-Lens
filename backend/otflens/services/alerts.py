@@ -123,7 +123,7 @@ def deliver(db: Session, channel: AlertChannel, rule: AlertRule, payload: dict[s
 def run_rule(db: Session, rule: AlertRule, *, owner: User, backoff: float = 1.0, client: httpx.Client | None = None, force_event: bool = False) -> dict[str, Any]:
     from otflens.services.job_handlers import diagnostics_for
 
-    ct = resolver.load_table(db, owner, rule.table_ref, force_reload=True)
+    ct = resolver.load_iceberg_table(db, owner, rule.table_ref, "Alerts", force_reload=True)
     diag = None
     if rule.kind in ("new_findings",) or (rule.kind == "threshold" and rule.config.get("metric") in ("health_overall", "small_file_ratio", "delete_file_count", "data_file_count", "manifest_count")):
         diag = diagnostics_for(db, owner, rule.table_ref, include_storage=False, use_cache=False)

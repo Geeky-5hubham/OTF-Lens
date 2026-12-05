@@ -51,6 +51,12 @@ def test_diagram_graph_shares_manifests_across_snapshots_and_flags_missing_metad
     assert g["catalog"]["metadata_location"] == t.last_metadata_path
     cur, prev = g["metadata_files"][0], g["metadata_files"][1]
     assert cur["current"] and not prev["current"] and prev["version"] == cur["version"] - 1
+    for metadata_file in g["metadata_files"]:
+        raw = h.node_raw(metadata_file["raw"])
+        assert raw["source"] == metadata_file["path"]
+        assert len(raw["content"]["snapshots"]) == metadata_file["snapshot_count"]
+    assert g["metadata_files"][1]["raw"] == f"metalog:{len(h.md.metadata_log) - 1}"
+    assert g["metadata_files"][2]["raw"] == f"metalog:{len(h.md.metadata_log) - 2}"
     assert len(cur["snapshots"]) == 3 and len(prev["snapshots"]) == 2  # the older metadata file knows fewer snapshots (like s0 | s0,s1 in the classic diagram)
     assert [x["ordinal"] for x in cur["snapshots"]] == [0, 1, 2] and [x["ordinal"] for x in prev["snapshots"]] == [0, 1]
     assert [x["snapshot_id"] for x in cur["snapshots"][:2]] == [x["snapshot_id"] for x in prev["snapshots"]]
@@ -70,6 +76,8 @@ def test_diagram_graph_shares_manifests_across_snapshots_and_flags_missing_metad
     h2, _ = load_handle(wh, t)
     g2 = file_tree.layout_graph(h2, metadata_versions=2)
     assert g2["metadata_files"][1]["missing"] and g2["errors"]
+    unavailable = h2.node_raw(g2["metadata_files"][1]["raw"])
+    assert unavailable["kind"] == "metadata-log entry (file not readable)" and "read_error" in unavailable["content"]
 
 
 def test_file_tree_levels_follow_real_references(wh):
@@ -187,7 +195,8 @@ def test_sql_help_and_unknown_questions(evolved):
     sql = assistant.ask(_ctx(h, f"how do I query snapshot {first} in trino?"))
     assert sql["intent"] == "sql" and "FOR VERSION AS OF" in sql["answer"] and "```sql" in sql["answer"]
     td = assistant.ask(_ctx(h, f"sql for snapshot {first} in teradata"))
-    assert "no verified SQL template" in td["answer"]  # syntax is never invented
+    assert "FOR SNAPSHOT AS OF" in td["answer"] and "<DATALAKE_NAME>" in td["answer"]
+    assert "UNVERIFIED" in td["answer"]
     helpful = assistant.ask(_ctx(h, "zzz qqq"))
     assert helpful["intent"] == "help" and "What changed" in helpful["answer"] and helpful["facts"] == {}
 

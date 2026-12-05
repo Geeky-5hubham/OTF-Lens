@@ -7,11 +7,12 @@ import threading
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import select, text
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -217,8 +218,36 @@ def create_app() -> FastAPI:
     from otflens.api.routes import register_routes
 
     register_routes(app)
+    if settings.frontend_dist:
+        _mount_frontend(app, Path(settings.frontend_dist))
     _ = select
     return app
+
+
+_RESERVED_PREFIXES = ("api/", "healthz", "readyz", "metrics")
+
+
+def _mount_frontend(app: FastAPI, dist: Path) -> None:
+    """Serve the built single-page app; unknown non-API paths fall back to index.html for client-side routing."""
+    root = dist.resolve()
+    index = root / "index.html"
+    if not index.is_file():
+        log.warning("frontend_dist %s has no index.html; web UI not served", root)
+        return
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        if path == "api" or path.startswith(_RESERVED_PREFIXES):
+            raise StarletteHTTPException(status_code=404, detail="Not Found")
+        if path:
+            candidate = (root / path).resolve()
+            if candidate.is_relative_to(root) and candidate.is_file():
+                immutable = path.startswith("assets/")
+                cache = "public, max-age=31536000, immutable" if immutable else "public, max-age=3600"
+                return FileResponse(candidate, headers={"Cache-Control": cache})
+            if path.startswith("assets/"):
+                raise StarletteHTTPException(status_code=404, detail="Not Found")
+        return FileResponse(index, headers={"Cache-Control": "no-store"})
 
 
 app = create_app()

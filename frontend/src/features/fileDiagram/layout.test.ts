@@ -11,9 +11,9 @@ const manifest = (n: number, used_by: string[]): DiagramManifest => ({
 const graph: LayoutGraph = {
   catalog: { id: 'catalog', label: 'Catalog pointer', metadata_location: 's3://b/v2.json' },
   metadata_files: [
-    { id: 'mdf:0', path: 's3://b/v2.json', name: 'v2.json', version: 2, current: true, missing: false, timestamp_ms: 2, snapshot_count: 2,
+    { id: 'mdf:0', path: 's3://b/v2.json', raw: 'metadata-json', name: 'v2.json', version: 2, current: true, missing: false, timestamp_ms: 2, snapshot_count: 2,
       snapshots: [{ id: 'snap:0:1', snapshot_id: '1', ordinal: 0, operation: 'append', timestamp_ms: 1, is_current: false, refs: [] }, { id: 'snap:0:2', snapshot_id: '2', ordinal: 1, operation: 'append', timestamp_ms: 2, is_current: true, refs: ['main'] }] },
-    { id: 'mdf:1', path: 's3://b/v1.json', name: 'v1.json', version: 1, current: false, missing: false, timestamp_ms: 1, snapshot_count: 1,
+    { id: 'mdf:1', path: 's3://b/v1.json', raw: 'metalog:0', name: 'v1.json', version: 1, current: false, missing: false, timestamp_ms: 1, snapshot_count: 1,
       snapshots: [{ id: 'snap:1:1', snapshot_id: '1', ordinal: 0, operation: 'append', timestamp_ms: 1, is_current: false, refs: [] }] },
   ],
   manifest_lists: [

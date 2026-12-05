@@ -62,6 +62,7 @@ function CatalogTree({ conn }: { conn: Connection }) {
         <span className="flex min-w-0 items-center gap-1.5">
           {n.kind === 'namespace' ? (tree.expanded.has(n.id) ? <FolderOpen className="h-4 w-4 text-warning" /> : <FolderClosed className="h-4 w-4 text-warning" />) : <Table2 className="h-4 w-4 text-primary" />}
           <span className="truncate">{n.label}</span>
+          {n.table?.format && n.table.format !== 'iceberg' && <Badge variant="info">{n.table.format}</Badge>}
         </span>
       )}
     />

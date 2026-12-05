@@ -2,7 +2,7 @@ import * as React from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import { plannersApi } from '@/api'
-import type { CompactionPlan, DeleteImpact, Predicate, RetentionCompare, RetentionPlan, RetentionRules, ScanPlan } from '@/api/types'
+import type { CompactionPlan, Predicate, RetentionCompare, RetentionPlan, RetentionRules, ScanPlan } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Field, Input, Select } from '@/components/ui/input'
@@ -270,12 +270,18 @@ function CompactionTab({ tableRef }: { tableRef: string }) {
   )
 }
 
-function DeleteImpactTab({ tableRef }: { tableRef: string }) {
+export function DeleteImpactTab({ tableRef }: { tableRef: string }) {
   const selected = useSelectionStore((s) => s.snapshotByTable[tableRef] ?? null)
   const q = useQuery({ queryKey: ['table', tableRef, 'planner', 'delete-impact', selected], queryFn: () => plannersApi.deleteImpact(tableRef, selected ?? undefined, 100) })
   return (
     <QueryBoundary query={q} rows={4}>
-      {(d: DeleteImpact) => (
+      {(d) => !('delete_files' in d) ? (
+        d.total_data_files_with_deletes === 0 && Array.isArray(d.ranked_files) && d.ranked_files.length === 0 && Array.isArray(d.notes) && d.notes.includes('No delete files in this snapshot.') ? (
+          <Section title="Delete impact">
+            <p className="text-sm">No delete files in this snapshot. The total data-file count is unavailable from this server version.</p>
+          </Section>
+        ) : <ErrorPanel error={new Error('The server returned an incomplete delete impact response.')} />
+      ) : (
         <div className="space-y-4">
           <div className="grid gap-3 md:grid-cols-4">
             <StatCard label="Data files with deletes" value={`${d.total_data_files_with_deletes} / ${d.total_data_files}`} /><StatCard label="Delete files" value={d.delete_files.total} hint={`${d.delete_files.position} position · ${d.delete_files.equality} equality · ${d.delete_files.deletion_vectors} DV`} />

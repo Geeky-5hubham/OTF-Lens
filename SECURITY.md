@@ -8,7 +8,7 @@ OTF Lens holds credentials for catalogs and object stores and lets users point t
 |------|---------|-------|
 | Secrets at rest | Raw credentials are converted to `secret://` references and stored Fernet-encrypted (`OTFLENS_SECRET_KEY`); connection rows keep references only | `services/connections.py`, `secure.py` |
 | Secret leakage | `redact()` applied to API responses, audit details, exports, logs (`JsonFormatter`), alert payloads, error messages; secret *values* never returned | `secure.py` |
-| Secret references | `env://`, `secret://`, `local://` (confined to `OTFLENS_SECRET_FILES_DIR`, `..` rejected) | `secure.py` |
+| Secret references | `env://`, `secret://`, `local://` (confined to `OTFLENS_SECRET_FILES_DIR`, `..` rejected). Non-admins may only reference `secret://` values they own, list only their own secret names, and cannot overwrite others'; `OTFLENS_ALLOW_SERVER_SECRET_REFS=false` restricts `env://`/`local://` in connections to administrators | `secure.py`, `services/connections.py` |
 | SSRF | catalog/storage/webhook/OIDC URLs resolved and checked: cloud metadata ranges always blocked; private/loopback blocked unless allow-listed (`OTFLENS_ENDPOINT_ALLOWLIST`, `OTFLENS_ALLOW_PRIVATE_ENDPOINTS`); only http(s); redirects not followed for webhooks/OIDC | `secure.validate_outbound_url` |
 | Path traversal / arbitrary read | one choke point: URI normalisation, `..` (also percent/double-encoded), control chars, backslashes rejected; prefix match on segment boundary; handles are scoped to the *table* location; local storage only under `OTFLENS_LOCAL_STORAGE_ROOTS` with realpath checks | `storage/paths.py`, `storage/base.py`, `services/table_service.py` |
 | Bulk download / DoS | download size limit, bounded Parquet footer, row-preview cap, bounded manifest concurrency, request rate limit | settings |
@@ -26,7 +26,7 @@ OTF Lens holds credentials for catalogs and object stores and lets users point t
 1. Set `OTFLENS_ENV=production`, a random `OTFLENS_SECRET_KEY` (>= 32 bytes) and `OTFLENS_BOOTSTRAP_ADMIN_PASSWORD`; rotate the secret key by re-entering stored secrets (ciphertexts become unreadable on change).
 2. Terminate TLS in front (nginx/ingress) and set `OTFLENS_COOKIE_SECURE=true`.
 3. Use IAM roles / IRSA instead of static keys; give the storage identity read-only access to the specific prefixes.
-4. Keep `OTFLENS_ALLOW_PRIVATE_ENDPOINTS=false`; allow-list only the internal hosts you need.
+4. Keep `OTFLENS_ALLOW_PRIVATE_ENDPOINTS=false`; allow-list only the internal hosts you need. On multi-user/public instances also set `OTFLENS_ALLOW_SERVER_SECRET_REFS=false`.
 5. Prefer SSO (OIDC) and disable local sign-in (`OTFLENS_ALLOW_LOCAL_AUTH=false`) once configured.
 6. Restrict who gets `connection_manager`/`admin`. Review the audit log.
 7. Run behind the provided NetworkPolicies; egress only to catalogs/storage/IdP.

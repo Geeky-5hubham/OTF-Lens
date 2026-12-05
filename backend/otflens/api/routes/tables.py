@@ -7,16 +7,27 @@ from sqlalchemy.orm import Session
 
 from otflens.api.deps import Page, audit, envelope, get_db, page_params, perm
 from otflens.db.models import User
+from otflens.domain.models import TableFormat
 from otflens.errors import NotFound, ValidationFailed
 from otflens.formats.iceberg.index import FileFilter, row_to_fileref
 from otflens.formats.iceberg.types import comparable
 from otflens.services import jobs, resolver, table_service
+from otflens.services.delta import list_versions as delta_list_versions
+from otflens.services.delta import overview_payload as delta_overview
 from otflens.services.diff import side_by_side
 
 router = APIRouter(prefix="/api/v1/tables/{table_ref}", tags=["tables"])
 
 
 def ct_dep(table_ref: str, db: Session = Depends(get_db), user: User = Depends(perm("tables:read"))):
+    """Table for Iceberg-only routes (manifests, snapshots, Iceberg planners). Other formats get a clear 422 instead of a crash."""
+    ct = resolver.load_table(db, user, table_ref)
+    table_service.require_iceberg(ct.handle, "This view")
+    return ct
+
+
+def any_table_dep(table_ref: str, db: Session = Depends(get_db), user: User = Depends(perm("tables:read"))):
+    """Table of any supported format, for the few routes that are format-aware."""
     return resolver.load_table(db, user, table_ref)
 
 
@@ -26,7 +37,9 @@ def _snap(handle, snapshot_id: str | None):
 
 
 @router.get("", summary="Table overview")
-def overview(table_ref: str, ct=Depends(ct_dep)):
+def overview(table_ref: str, ct=Depends(any_table_dep)):
+    if ct.handle.format == TableFormat.DELTA:
+        return delta_overview(table_ref, ct.handle)
     h = ct.handle
     md = h.md
     t = h.table()
@@ -103,8 +116,11 @@ def _version_view(h, v) -> dict[str, Any]:
     return d
 
 
-@router.get("/snapshots", summary="Snapshots (paginated, newest first)")
-def snapshots(table_ref: str, page: Page = Depends(page_params), operation: str | None = None, ct=Depends(ct_dep)):
+@router.get("/snapshots", summary="Snapshots (paginated, newest first); for Delta tables these are table versions")
+def snapshots(table_ref: str, page: Page = Depends(page_params), operation: str | None = None, ct=Depends(any_table_dep)):
+    if ct.handle.format == TableFormat.DELTA:
+        items, total = delta_list_versions(ct.handle, page.offset, page.limit, operation)
+        return envelope(items, total, page)
     vs = list(reversed(ct.handle.list_versions()))
     if operation:
         vs = [v for v in vs if v.operation == operation]

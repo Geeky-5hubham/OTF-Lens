@@ -14,7 +14,10 @@
 | Orphan list is empty although files are stray | files newer than the grace period | lower `orphan_grace_hours` in Administration > thresholds |
 | Diagnostics `SKIPPED` | listing/permissions unavailable | see the finding text; skipped checks never reduce the score |
 | `unsupported_feature`: format version / Puffin footer compressed | feature outside this build | see the error hint; V1-V3 supported, Puffin footers must be uncompressed |
-| Delta/Hudi table "contract-only" | plugin is an extension contract | see `docs/PLUGINS.md` |
+| Hudi table "contract-only" | plugin is an extension contract | see `docs/PLUGINS.md` |
+| Delta table fails with "reader feature(s) not supported" / "v2 checkpoints" | the table uses a protocol feature that needs data outside the filesystem log | not supported; the message names the feature |
+| Delta table shows "Partial history" | older commits were cleaned up; the table was rebuilt from the latest checkpoint | normal after log cleanup; earlier versions cannot be inspected |
+| Delta table missing from the Glue catalog tree | Glue table lacks `table_type=DELTA` or `spark.sql.sources.provider=delta` | register it with those parameters, or open it by storage path |
 | Everything slow on first open | the manifest index is being built | it is built once per metadata file (progress shown); subsequent views are instant |
 | New snapshots not visible | cached handle | use the *refresh* banner/`POST /refresh` |
 | Windows: `file:///C:/...` tables fail in PyIceberg | PyIceberg local FS limitation | OTF Lens itself reads them; use plain `C:/...` paths only when handing them to PyIceberg |

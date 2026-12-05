@@ -76,6 +76,9 @@ export default function TableLayout() {
     )
   }
   const t = overview.data.table
+  const isDelta = t.format === 'delta'
+  // tables opened by storage path have the location as their identifier; show the short name and keep the full location as a tooltip
+  const heading = /^([a-z][a-z0-9+.-]*:\/\/|\/|[a-z]:[\\/])/i.test(t.ident) ? t.name : t.ident
   const section = pathname.split('/')[3]
   const nav = section ? NAV_ITEMS.find((n) => n.to('x').endsWith(`/${section}`)) : undefined
   const gate = nav ? navState(nav, { user, tableRef, table: t, capabilities: caps.data }) : null
@@ -85,11 +88,11 @@ export default function TableLayout() {
     <div className="flex h-full min-h-0 flex-col">
       <div className="space-y-2 border-b bg-card px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="truncate text-base font-semibold" title={t.location}>{t.ident}</h1>
+          <h1 className="truncate text-base font-semibold" title={t.location}>{heading}</h1>
           <Badge variant="info">{t.format} v{t.format_version}</Badge>
           {caps.data && caps.data.formats.find((f) => f.format === t.format)?.status === 'contract-only' && <Badge variant="warning">contract-only · not yet available</Badge>}
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <SnapshotPicker tableRef={tableRef} />
+            <SnapshotPicker tableRef={tableRef} label={isDelta ? 'Version' : 'Snapshot'} />
             <FavoriteToggle tableRef={tableRef} label={t.ident} />
             <SaveInvestigationButton tableRef={tableRef} />
             <CopyLinkButton />
@@ -102,12 +105,13 @@ export default function TableLayout() {
           <div role="status" className="m-6 rounded-lg border border-dashed p-8 text-center">
             <p className="font-medium">{nav?.label} is not available for this table</p>
             <p className="mt-1 text-sm text-muted-foreground">{blocked}</p>
+            {isDelta && <Button asChild variant="outline" size="sm" className="mt-3"><Link to={`/t/${encodeURIComponent(tableRef)}/delta`}>Open the Delta Explorer</Link></Button>}
           </div>
         ) : (
           <Outlet />
         )}
       </div>
-      {!blocked && <ChatPanel tableRef={tableRef} />}
+      {!blocked && !isDelta && <ChatPanel tableRef={tableRef} />}
     </div>
   )
 }

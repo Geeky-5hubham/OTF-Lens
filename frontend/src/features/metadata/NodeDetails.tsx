@@ -228,9 +228,10 @@ export function NodeDetails({ tableRef, nodeId, onSelectNode }: { tableRef: stri
           <QueryBoundary query={versions}>{(v) => (
             <>
               <SimpleTable caption="Metadata versions" rows={v.items} rowKey={(x) => x.metadata_file} columns={[
-                { key: 'f', header: 'metadata.json', cell: (x) => <span className="font-mono" title={x.metadata_file}>{basename(x.metadata_file)}</span> }, { key: 't', header: 'Timestamp', cell: (x) => formatTs(x.timestamp_ms) },
+                { key: 'f', header: 'metadata.json', cell: (x, index) => <button type="button" className="font-mono text-primary hover:underline" title={x.metadata_file} onClick={() => onSelectNode(x.current ? 'metadata-json' : `metalog:${index}`)}>{basename(x.metadata_file)}</button> }, { key: 't', header: 'Timestamp', cell: (x) => formatTs(x.timestamp_ms) },
                 { key: 'c', header: '', cell: (x) => (x.current ? <Badge variant="success">current</Badge> : null) },
               ]} />
+              <p className="text-xs text-muted-foreground">Select a metadata file to inspect its JSON in the right pane. Older files may no longer be present in storage.</p>
               <Button asChild size="sm" variant="outline"><Link to={`${base}/compare?tab=metadata`}>Diff two metadata versions</Link></Button>
             </>
           )}</QueryBoundary>

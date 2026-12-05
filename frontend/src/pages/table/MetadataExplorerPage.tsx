@@ -8,6 +8,7 @@ import { tablesApi } from '@/api'
 import type { MetadataNode, StorageNode } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CopyLinkButton } from '@/components/common/blocks'
 import { EmptyState } from '@/components/common/feedback'
 import { VirtualTree } from '@/components/tree/VirtualTree'
@@ -17,9 +18,10 @@ import { RawInspector } from '@/features/metadata/RawInspector'
 import { StorageGate } from '@/features/storage/StorageGate'
 import { StoragePathDetail } from '@/features/storage/StoragePathDetail'
 import { StorageTree } from '@/features/storage/StorageTree'
-import { useTableOverview, useTableRef } from '@/hooks/useTable'
+import { tableSupports, useTableOverview, useTableRef } from '@/hooks/useTable'
 import { clamp, parseIntOr } from '@/lib/utils'
 import { useSelectionStore, useUiStore } from '@/stores'
+import FileTreePage from './FileTreePage'
 
 const KIND_ICON: Record<string, React.ReactNode> = {
   table: <Database className="h-4 w-4 text-primary" />, metadata: <ListTree className="h-4 w-4 text-primary" />, 'metadata-json': <FileText className="h-4 w-4" />,
@@ -59,7 +61,50 @@ function LogicalTree({ tableRef, loadedAt, selectedId, onSelect }: { tableRef: s
   )
 }
 
+type ExplorerView = 'structure' | 'lineage' | 'diagram'
+
 export default function MetadataExplorerPage() {
+  const ref = useTableRef()
+  const overview = useTableOverview(ref)
+  const [sp, setSp] = useSearchParams()
+  const supportsStructure = tableSupports(overview.data?.table, ['metadata_tree'])
+  const supportsFiles = tableSupports(overview.data?.table, ['files'])
+  const requested = sp.get('view')
+  const view: ExplorerView = requested === 'structure' || requested === 'lineage' || requested === 'diagram'
+    ? requested
+    : supportsStructure ? 'structure' : 'lineage'
+  const available = view === 'structure' ? supportsStructure : supportsFiles
+
+  const changeView = (value: string) => {
+    if (value !== 'structure' && value !== 'lineage' && value !== 'diagram') return
+    const next = new URLSearchParams(sp)
+    next.set('view', value)
+    setSp(next)
+  }
+
+  return (
+    <Tabs value={view} onValueChange={changeView} className="flex h-full min-h-0 flex-col">
+      <div className="border-b px-3 py-2">
+        <TabsList aria-label="Metadata Explorer view" className="h-auto max-w-full flex-wrap">
+          <TabsTrigger value="structure" disabled={!supportsStructure}>Table structure</TabsTrigger>
+          <TabsTrigger value="lineage" disabled={!supportsFiles}>File lineage</TabsTrigger>
+          <TabsTrigger value="diagram" disabled={!supportsFiles}>Diagram</TabsTrigger>
+        </TabsList>
+      </div>
+      {!available ? (
+        <div role="status" className="m-6 rounded-lg border border-dashed p-6 text-sm">This view is not supported for this table. Choose an available view.</div>
+      ) : (
+        <>
+          <TabsContent value="structure" className="mt-0 min-h-0 flex-1"><TableStructure /></TabsContent>
+          <TabsContent value="lineage" className="mt-0 min-h-0 flex-1"><FileTreePage view="lineage" /></TabsContent>
+          <TabsContent value="diagram" className="mt-0 min-h-0 flex-1"><FileTreePage view="diagram" /></TabsContent>
+        </>
+      )}
+    </Tabs>
+  )
+}
+
+function TableStructure() {
   const ref = useTableRef()
   const overview = useTableOverview(ref)
   const [sp, setSp] = useSearchParams()

@@ -68,6 +68,25 @@ def externalize_secrets(db: Session, cfg: dict[str, Any], prefix: str, owner_id:
     return out
 
 
+def enforce_ref_policy(db: Session, cfg: dict[str, Any], user: User) -> None:
+    """Stop non-admins from pointing a connection at secrets that are not theirs (another user's secret://,
+    or server-side env:// / local:// values when the host disallows them)."""
+    if user.role == "admin":
+        return
+    allow_server = get_settings().allow_server_secret_refs
+    for k, v in (cfg or {}).items():
+        if not k.endswith("_ref") or not v:
+            continue
+        ref = str(v)
+        if ref.startswith(("env://", "local://")) and not allow_server:
+            raise PermissionDenied(f"'{k}': env:// and local:// references are disabled on this server",
+                                   hint="Enter the credential value itself; it is stored encrypted.")
+        if ref.startswith("secret://"):
+            row = db.scalar(select(Secret).where(Secret.name == ref[len("secret://"):]))
+            if row is not None and row.owner_id != user.id:
+                raise PermissionDenied(f"'{k}' references a secret you do not own")
+
+
 def validate_profile(p: ConnectionProfile) -> None:
     if p.catalog_type not in CATALOG_TYPES:
         raise ValidationFailed(f"Unsupported catalog type '{p.catalog_type}'", hint=f"Supported: {', '.join(CATALOG_TYPES)}")

@@ -23,7 +23,7 @@ export function SnapshotPicker({ tableRef, className, label = 'Snapshot' }: { ta
       <div className="flex items-center gap-1.5">
         <GitBranch className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
         <Select aria-label={label} className="h-8 w-60 text-xs" value={selected ?? ''} onChange={(e) => setSelected(e.target.value || null)} disabled={q.isPending}>
-          <option value="">Current snapshot (default)</option>
+          <option value="">Current {label.toLowerCase()} (default)</option>
           {!known && selected && <option value={selected}>{selected} (selected)</option>}
           {items.map((s) => (
             <option key={s.version_id} value={s.version_id}>

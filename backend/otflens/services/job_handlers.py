@@ -14,8 +14,9 @@ from sqlalchemy import select
 from otflens.cache import get_json, make_key, set_json
 from otflens.db.models import DiagnosticRun, User
 from otflens.db.session import session_scope
+from otflens.domain.models import TableFormat
 from otflens.errors import NotFound
-from otflens.services import exports, jobs, reports, resolver, storage_tree
+from otflens.services import exports, jobs, reports, resolver, storage_tree, table_service
 from otflens.services.connections import get_connection, public_view
 from otflens.services.diagnostics import run_diagnostics
 
@@ -33,9 +34,32 @@ def _user(db, username: str | None) -> User:
     return user
 
 
+def _delta_diagnostics_for(db, user: User, table_ref: str, ct, *, snapshot_id: str | None, include_storage: bool, progress, cancel, use_cache: bool) -> dict[str, Any]:
+    from otflens.services.delta_diagnostics import run_delta_diagnostics
+
+    th, sc = resolver.thresholds(db), resolver.scoring(db)
+    handle = ct.handle
+    location = handle.table().metadata_location or handle.location
+    key = make_key("delta-diagnostics", location, version=snapshot_id, storage=include_storage, th=th, sc=sc)
+    if use_cache and (hit := get_json(key, "diagnostics")):
+        return hit
+    out = run_delta_diagnostics(handle, ct.storage, version=snapshot_id, thresholds=th, scoring=sc, include_storage=include_storage,
+                                progress=progress, cancel=cancel).to_dict()
+    out["metadata_location"] = location
+    row = DiagnosticRun(table_ref=table_ref, snapshot_id=out["snapshot_id"], metadata_location=location, overall=out["health"]["overall"], report=out, username=user.username)
+    db.add(row)
+    db.flush()
+    out["run_id"] = row.id
+    set_json(key, out)
+    return out
+
+
 def diagnostics_for(db, user: User, table_ref: str, *, snapshot_id: str | None = None, include_storage: bool = True, progress=None, cancel=None,
                     use_cache: bool = True) -> dict[str, Any]:
     ct = resolver.load_table(db, user, table_ref)
+    if ct.handle.format == TableFormat.DELTA:
+        return _delta_diagnostics_for(db, user, table_ref, ct, snapshot_id=snapshot_id, include_storage=include_storage, progress=progress, cancel=cancel, use_cache=use_cache)
+    table_service.require_iceberg(ct.handle, "Diagnostics")
     th, sc = resolver.thresholds(db), resolver.scoring(db)
     key = make_key("diagnostics", ct.handle.md.metadata_location or "", snapshot_id=snapshot_id, storage=include_storage, th=th, sc=sc)
     if use_cache and (hit := get_json(key, "diagnostics")):
@@ -67,7 +91,7 @@ def _storage_scan(ctx: jobs.JobContext) -> dict[str, Any]:
     p = ctx.params
     with session_scope() as db:
         user = _user(db, ctx.username)
-        ct = resolver.load_table(db, user, p["table_ref"])
+        ct = resolver.load_iceberg_table(db, user, p["table_ref"], "Storage scan")
     info = storage_tree.ensure_paths(ct.handle, ct.storage, progress=ctx.progress, cancel=ctx.check_cancel, force=True,
                                      max_objects=int(p.get("max_objects", 2_000_000)))
     return {"storage": info, "summary": storage_tree.summary(ct.handle)}
@@ -77,7 +101,7 @@ def _storage_scan(ctx: jobs.JobContext) -> dict[str, Any]:
 def _index_build(ctx: jobs.JobContext) -> dict[str, Any]:
     with session_scope() as db:
         user = _user(db, ctx.username)
-        ct = resolver.load_table(db, user, ctx.params["table_ref"])
+        ct = resolver.load_iceberg_table(db, user, ctx.params["table_ref"], "Index build")
     ct.handle.ensure_index(progress=ctx.progress, cancel=ctx.check_cancel)
     return {"indexed": True, "manifests": ct.handle.index().scalar("SELECT COUNT(*) FROM manifests"),
             "entries": ct.handle.index().scalar("SELECT COUNT(*) FROM entries")}
@@ -90,7 +114,7 @@ def _report(ctx: jobs.JobContext) -> dict[str, Any]:
     with session_scope() as db:
         user = _user(db, ctx.username)
         ctx.progress(0.05, "Loading table")
-        ct = resolver.load_table(db, user, p["table_ref"])
+        ct = resolver.load_iceberg_table(db, user, p["table_ref"], "Reports")
         diag = diagnostics_for(db, user, p["table_ref"], include_storage=p.get("include_storage", True),
                                progress=lambda f, m: ctx.progress(0.05 + f * 0.8, m), cancel=ctx.check_cancel) if p.get("include_diagnostics", True) else None
         comparisons = p.get("comparisons") or []
@@ -114,7 +138,7 @@ def _export_zip(ctx: jobs.JobContext) -> dict[str, Any]:
     p = ctx.params
     with session_scope() as db:
         user = _user(db, ctx.username)
-        ct = resolver.load_table(db, user, p["table_ref"])
+        ct = resolver.load_iceberg_table(db, user, p["table_ref"], "Metadata export")
         conn_id = int(p["table_ref"].split("~")[0])
         conn = public_view(get_connection(db, user, conn_id))
         diag = diagnostics_for(db, user, p["table_ref"], include_storage=False) if p.get("include_diagnostics") else None

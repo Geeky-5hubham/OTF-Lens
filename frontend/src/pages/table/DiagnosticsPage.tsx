@@ -26,7 +26,7 @@ export function HealthGauge({ score }: { score: number }) {
     series: [{
       type: 'gauge', min: 0, max: 100, startAngle: 200, endAngle: -20, progress: { show: true, width: 14 },
       axisLine: { lineStyle: { width: 14, color: [[0.7, '#ef4444'], [0.9, '#f59e0b'], [1, '#10b981']] } }, pointer: { show: false }, axisTick: { show: false }, splitLine: { show: false },
-      axisLabel: { distance: 18, color: t.muted, fontSize: 10 }, detail: { valueAnimation: true, formatter: '{value}', fontSize: 34, color: t.fg, offsetCenter: [0, '10%'] }, data: [{ value: score }],
+      axisLabel: { show: false }, detail: { valueAnimation: true, formatter: '{value}', fontSize: 34, color: t.fg, offsetCenter: [0, '10%'] }, data: [{ value: score }],
     }],
   }), [score, t])
   return <Chart option={option} height={190} ariaLabel={`Overall health score ${score} out of 100`} />

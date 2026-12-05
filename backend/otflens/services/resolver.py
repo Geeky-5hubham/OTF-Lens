@@ -33,6 +33,13 @@ def load_table(db: Session, user: User, table_ref: str, *, force_reload: bool = 
     return table_service.get_table(conn_id, to_profile(row), resolver_for(db), ident, force_reload=force_reload)
 
 
+def load_iceberg_table(db: Session, user: User, table_ref: str, feature: str, *, force_reload: bool = False) -> table_service.CachedTable:
+    """Like ``load_table`` for features that only understand Iceberg; other formats get a clear, actionable error."""
+    ct = load_table(db, user, table_ref, force_reload=force_reload)
+    table_service.require_iceberg(ct.handle, feature)
+    return ct
+
+
 def apply_overrides(db: Session) -> dict[str, Any]:
     """Copy DB overrides onto the in-process settings object (administrator-configurable limits)."""
     s = get_settings()

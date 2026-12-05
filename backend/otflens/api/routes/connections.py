@@ -10,12 +10,13 @@ from sqlalchemy.orm import Session
 
 from otflens.api.deps import audit, current_user, get_db, perm
 from otflens.db.models import Connection, Favorite, RecentTable, Secret, User
-from otflens.domain.models import ConnectionProfile
+from otflens.domain.models import ConnectionProfile, TableFormat
 from otflens.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from otflens.services import resolver, table_service
 from otflens.services.connections import (
     build_authorized_storage,
     build_catalog,
+    enforce_ref_policy,
     externalize_secrets,
     get_connection,
     public_view,
@@ -45,6 +46,8 @@ class TestIn(BaseModel):
 
 
 def _profile_from(body: ConnectionIn, db: Session, user: User, key: str) -> ConnectionProfile:
+    enforce_ref_policy(db, body.catalog_config, user)
+    enforce_ref_policy(db, body.storage_config, user)
     p = ConnectionProfile(
         name=body.name, description=body.description, shared=body.shared, catalog_type=body.catalog_type,
         catalog_config=externalize_secrets(db, body.catalog_config, f"{key}-catalog", user.id), storage_type=body.storage_type,
@@ -128,6 +131,8 @@ def test_saved(conn_id: int, body: TestIn | None = None, request: Request = None
 
 @router.post("/connections/test", summary="Test an unsaved connection definition (nothing is stored except secrets are discarded)")
 def test_unsaved(body: ConnectionIn, table: str | None = None, db: Session = Depends(get_db), user: User = Depends(perm("connections:write"))):
+    enforce_ref_policy(db, body.catalog_config, user)
+    enforce_ref_policy(db, body.storage_config, user)
     p = ConnectionProfile(name=body.name, catalog_type=body.catalog_type, catalog_config=_inline_refs(body.catalog_config), storage_type=body.storage_type,
                           storage_config=_inline_refs(body.storage_config), allowed_prefixes=body.allowed_prefixes)
     validate_profile(p)
@@ -159,14 +164,18 @@ class SecretIn(BaseModel):
 
 @router.post("/secrets", status_code=201, tags=["connections"], summary="Store an encrypted secret and receive its secret:// reference")
 def create_secret(body: SecretIn, request: Request, db: Session = Depends(get_db), user: User = Depends(perm("secrets:write"))):
+    existing = db.scalar(select(Secret).where(Secret.name == body.name))
+    if existing is not None and existing.owner_id != user.id and user.role != "admin":
+        raise Conflict("A secret with this name already exists", hint="Choose a different name.")
     ref = store_secret(db, body.name, body.value, user.id)
     audit(db, request, user, "secret.create", target_type="secret", target=body.name)
     return {"ref": ref}
 
 
-@router.get("/secrets", summary="Secret names (never values)")
+@router.get("/secrets", summary="Secret names (never values); administrators see all, others only their own")
 def list_secrets(db: Session = Depends(get_db), user: User = Depends(perm("secrets:write"))):
-    return {"items": [{"name": s.name, "ref": f"secret://{s.name}", "created_at": s.created_at.isoformat()} for s in db.scalars(select(Secret)).all()]}
+    q = select(Secret) if user.role == "admin" else select(Secret).where(Secret.owner_id == user.id)
+    return {"items": [{"name": s.name, "ref": f"secret://{s.name}", "created_at": s.created_at.isoformat()} for s in db.scalars(q).all()]}
 
 
 # ----------------------------------------------------------------------------- catalog browsing
@@ -194,7 +203,7 @@ def tables(conn_id: int, namespace: str, db: Session = Depends(get_db), user: Us
     _, cat = _catalog_for(db, user, conn_id)
     ents = cat.list_tables(namespace.split("."))
     return {"items": [{"ident": e.ident, "name": e.name, "namespace": e.namespace, "table_ref": table_service.make_table_ref(conn_id, e.ident),
-                       "metadata_location": e.metadata_location} for e in ents]}
+                       "metadata_location": e.metadata_location, "format": e.format_hint.value if e.format_hint else None} for e in ents]}
 
 
 class OpenIn(BaseModel):
@@ -264,6 +273,28 @@ def search_tables(q: str | None = None, fmt: str | None = Query(None, alias="for
                     ct = table_service.get_table(c.id, p, resolve, e.ident)
                 except Exception as exc:  # noqa: BLE001
                     errors.append({"table": e.ident, "error": getattr(exc, "message", type(exc).__name__)})
+                    continue
+                if ct.handle.format == TableFormat.DELTA:
+                    h = ct.handle
+                    if fmt and fmt.lower() != "delta":
+                        continue
+                    if format_version and h.table().format_version != format_version:
+                        continue
+                    names = [path for path, _f in h.schemas[-1].flat().values()]
+                    if column and not any(column.lower() in n.lower() for n in names):
+                        continue
+                    if partition_field and not any(partition_field.lower() in c.lower() for cols in h.partition_columns for c in cols):
+                        continue
+                    props = h.table().properties
+                    if property:
+                        k, _, v = property.partition("=")
+                        if k not in props or (v and props[k] != v):
+                            continue
+                    last_ms = h.versions[-1].timestamp_ms
+                    if updated_after_ms and (last_ms or 0) < updated_after_ms:
+                        continue
+                    item.update(format="delta", format_version=h.table().format_version, last_updated_ms=last_ms, location=h.location)
+                    results.append(item)
                     continue
                 md = ct.handle.md
                 if fmt and fmt.lower() != "iceberg":

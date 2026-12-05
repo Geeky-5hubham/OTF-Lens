@@ -16,7 +16,8 @@ mypy otflens
 | `test_diagnostics_diff.py` | diagnostics on healthy and broken tables, health score, snapshot/metadata diffs, table comparison |
 | `test_planners.py` | Murmur3 vectors, scan pruning (identity/day/bucket + bounds), retention semantics, compaction, delete impact |
 | `test_readers_security.py` | Parquet/Puffin/DV decoding (CRC), traversal & prefix-boundary attacks, secret redaction/refs, SSRF |
-| `test_catalogs_extensions.py` | filesystem catalog, REST catalog (HTTP-mocked), Glue (moto), S3 (moto server), Delta/Hudi contract mapping |
+| `test_catalogs_extensions.py` | filesystem catalog, REST catalog (HTTP-mocked), Glue (moto, incl. Delta discovery), S3 (moto server), Hudi contract mapping |
+| `test_delta.py`, `test_delta_api.py` | Delta log reader, checkpoints, deletion vectors, services, planners, diagnostics, SQL and HTTP routes; needs the `deltalake` dev dependency (delta-rs writes the fixture tables and is the reference reader) |
 | `test_services_auth.py` | password policy/lockout/sessions, RBAC, LDAP (mock directory), OIDC (signed tokens), alerts + retries, compat rules, SQL/DDL generation |
 | `test_api.py` | full HTTP flow through real routes on generated demo data: login -> browse -> open -> metadata -> files -> readers -> diagnostics job + SSE -> diff -> planners -> Teradata -> reports/exports -> admin |
 | `test_cli.py` | every CLI command incl. CI exit codes |

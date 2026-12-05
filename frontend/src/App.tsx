@@ -1,10 +1,11 @@
 import * as React from 'react'
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { authApi, ApiError, onUnauthorized } from '@/api'
 import { LoadingBlock } from '@/components/common/feedback'
 import { AppShell } from '@/components/layout/AppShell'
 import { useAuthStore, useUiStore, notify, can } from '@/stores'
 import { queryClient } from '@/lib/queryClient'
+import { useTableOverview } from '@/hooks/useTable'
 
 const LoginPage = React.lazy(() => import('@/pages/LoginPage'))
 const OverviewPage = React.lazy(() => import('@/pages/OverviewPage'))
@@ -20,7 +21,6 @@ const StoragePage = React.lazy(() => import('@/pages/table/StoragePage'))
 const SnapshotsPage = React.lazy(() => import('@/pages/table/SnapshotsPage'))
 const SchemasPage = React.lazy(() => import('@/pages/table/SchemasPage'))
 const FilesPage = React.lazy(() => import('@/pages/table/FilesPage'))
-const FileTreePage = React.lazy(() => import('@/pages/table/FileTreePage'))
 const AnalyticsPage = React.lazy(() => import('@/pages/table/AnalyticsPage'))
 const DiagnosticsPage = React.lazy(() => import('@/pages/table/DiagnosticsPage'))
 const PlannerPage = React.lazy(() => import('@/pages/table/PlannerPage'))
@@ -28,6 +28,15 @@ const ComparePage = React.lazy(() => import('@/pages/table/ComparePage'))
 const TeradataPage = React.lazy(() => import('@/pages/table/TeradataPage'))
 const SqlPage = React.lazy(() => import('@/pages/table/SqlPage'))
 const ReportsPage = React.lazy(() => import('@/pages/table/ReportsPage'))
+const DeltaPage = React.lazy(() => import('@/pages/table/DeltaPage'))
+
+/** Delta tables have their own workspace; every other format opens on the shared overview. */
+export function TableHome() {
+  const { tableRef } = useParams()
+  const overview = useTableOverview(tableRef)
+  if (overview.data?.table.format === 'delta') return <Navigate to="delta" replace />
+  return <TableOverviewPage />
+}
 
 /** Probes the cookie session once on load and reacts to expiry (401) anywhere in the app. */
 export function useSessionBootstrap(): void {
@@ -71,6 +80,14 @@ function useThemeEffect() {
   }, [theme])
 }
 
+export function LegacyFileTreeRedirect() {
+  const { tableRef } = useParams()
+  const location = useLocation()
+  const search = new URLSearchParams(location.search)
+  search.set('view', search.get('view') === 'tree' ? 'lineage' : 'diagram')
+  return <Navigate replace to={{ pathname: `/t/${encodeURIComponent(tableRef ?? '')}/metadata`, search: `?${search}`, hash: location.hash }} />
+}
+
 export function AppRoutes() {
   useSessionBootstrap()
   useThemeEffect()
@@ -89,14 +106,15 @@ export function AppRoutes() {
               <Route path="admin" element={<AdminPage />} />
             </Route>
             <Route path="t/:tableRef" element={<TableLayout />}>
-              <Route index element={<TableOverviewPage />} />
+              <Route index element={<TableHome />} />
+              <Route path="delta" element={<DeltaPage />} />
               <Route path="metadata" element={<MetadataExplorerPage />} />
               <Route path="storage" element={<StoragePage />} />
               <Route path="snapshots" element={<SnapshotsPage />} />
               <Route path="snapshots/:snapshotId" element={<SnapshotsPage />} />
               <Route path="schemas" element={<SchemasPage />} />
               <Route path="files" element={<FilesPage />} />
-              <Route path="file-tree" element={<FileTreePage />} />
+              <Route path="file-tree" element={<LegacyFileTreeRedirect />} />
               <Route path="analytics" element={<AnalyticsPage />} />
               <Route path="diagnostics" element={<DiagnosticsPage />} />
               <Route path="planner" element={<PlannerPage />} />

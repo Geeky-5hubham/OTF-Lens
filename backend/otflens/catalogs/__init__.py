@@ -108,6 +108,18 @@ def _map_rest_error(exc: Exception, uri: str, ident: str | None = None) -> Excep
     return CatalogError(f"Catalog request failed: {name}")
 
 
+def glue_table_format(table: dict[str, Any]) -> TableFormat | None:
+    """Open table format of a Glue table definition, from the parameters Spark, Athena and crawlers write; None for other table types."""
+    params = {str(k).lower(): str(v).lower() for k, v in (table.get("Parameters") or {}).items()}
+    if params.get("table_type") == "iceberg":
+        return TableFormat.ICEBERG
+    if params.get("table_type") == "delta" or params.get("spark.sql.sources.provider") == "delta":
+        return TableFormat.DELTA
+    if params.get("table_format") in ("delta", "deltalake"):  # written by Teradata CREATE DATALAKE ... TABLE FORMAT DELTALAKE
+        return TableFormat.DELTA
+    return None
+
+
 class GlueCatalogPlugin(CatalogPlugin):
     type = "glue"
     display_name = "AWS Glue Data Catalog"
@@ -150,14 +162,32 @@ class GlueCatalogPlugin(CatalogPlugin):
             raise _map_glue_error(exc) from exc
 
     def list_tables(self, namespace):
+        if len(namespace) != 1:
+            return []
         try:
-            return [TableEntry(namespace=_ns(t[:-1]), name=t[-1]) for t in self.catalog.list_tables(tuple(namespace))]
+            entries = []
+            for page in self.catalog.glue.get_paginator("get_tables").paginate(DatabaseName=namespace[0]):
+                for table in page.get("TableList", []):
+                    fmt = glue_table_format(table)
+                    if fmt is None:
+                        continue  # plain Hive/Parquet tables are not open table formats
+                    location = (table.get("StorageDescriptor") or {}).get("Location") if fmt == TableFormat.DELTA else None
+                    entries.append(TableEntry(namespace=list(namespace), name=table["Name"], format_hint=fmt, table_location=location))
+            return entries
         except Exception as exc:  # noqa: BLE001
             raise _map_glue_error(exc) from exc
 
     def resolve_table(self, ident: str) -> TableEntry:
         ns, name = split_ident(ident)
         try:
+            if len(ns) != 1:
+                raise NotFound(f"Not found in Glue: {ident}")
+            glue_table = self.catalog.glue.get_table(DatabaseName=ns[0], Name=name)["Table"]
+            if glue_table_format(glue_table) == TableFormat.DELTA:
+                location = (glue_table.get("StorageDescriptor") or {}).get("Location")
+                if not location:
+                    raise CatalogError(f"Glue Delta table {ident} has no storage location")
+                return TableEntry(namespace=ns, name=name, format_hint=TableFormat.DELTA, table_location=location)
             t = self.catalog.load_table((*ns, name))
         except Exception as exc:  # noqa: BLE001
             raise _map_glue_error(exc, ident) from exc
@@ -184,6 +214,8 @@ def _map_glue_error(exc: Exception, ident: str | None = None) -> Exception:
             return CatalogAuthError("AWS credentials have expired", hint="Refresh the temporary credentials / session token.")
         if code in ("AccessDeniedException", "AccessDenied", "UnauthorizedOperation"):
             return CatalogAuthError("Glue denied access", hint="Grant glue:GetDatabases, glue:GetTables and glue:GetTable to this identity.")
+        if code == "EntityNotFoundException":
+            return NotFound(f"Not found in Glue: {ident or ''}".strip())
         if code in ("UnrecognizedClientException", "InvalidSignatureException", "InvalidClientTokenId", "SignatureDoesNotMatch"):
             return CatalogAuthError("AWS credentials were rejected", hint="Verify the access key id / secret and region.")
         return CatalogError(f"Glue request failed ({code})")

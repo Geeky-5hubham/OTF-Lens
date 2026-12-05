@@ -14,9 +14,8 @@ from otflens.config import get_settings
 from otflens.domain.models import ConnectionProfile, TableFormat
 from otflens.errors import NotFound, PathNotAuthorized, UnsupportedFeature, ValidationFailed
 from otflens.formats.iceberg.metadata import metadata_file_version
-from otflens.formats.iceberg.plugin import IcebergTableHandle
 from otflens.observability import CACHE_EVENTS
-from otflens.plugins.base import CatalogPlugin, get_registry
+from otflens.plugins.base import CatalogPlugin, TableHandle, get_registry
 from otflens.storage.base import AuthorizedStorage
 from otflens.storage.paths import authorize, normalize_uri
 
@@ -40,15 +39,20 @@ def is_location(ident: str) -> bool:
     return bool(_LOCATION_RE.match(ident))
 
 
-def scope_to_table(storage: AuthorizedStorage, handle: IcebergTableHandle, extra_allowed: list[str]) -> AuthorizedStorage:
+def scope_to_table(storage: AuthorizedStorage, handle: TableHandle, extra_allowed: list[str]) -> AuthorizedStorage:
     """Table-scoped authorisation: only the table location, its metadata directory and explicitly configured prefixes that do not
     contain the table (e.g. shared external data locations). A warehouse-wide prefix must never expose sibling tables."""
     from otflens.storage.paths import prefix_contains
 
-    loc = normalize_uri(handle.md.location)
-    prefixes = [handle.md.location]
-    if handle.md.metadata_location:
-        prefixes.append(handle.md.metadata_location.rsplit("/", 1)[0])
+    if handle.format == TableFormat.DELTA:
+        location = handle.location  # type: ignore[attr-defined]
+        prefixes = [location]
+    else:
+        location = handle.md.location  # type: ignore[attr-defined]
+        prefixes = [location]
+        if handle.md.metadata_location:  # type: ignore[attr-defined]
+            prefixes.append(handle.md.metadata_location.rsplit("/", 1)[0])  # type: ignore[attr-defined]
+    loc = normalize_uri(location)
     for p in extra_allowed:
         try:
             if not prefix_contains(normalize_uri(p), loc):
@@ -56,18 +60,18 @@ def scope_to_table(storage: AuthorizedStorage, handle: IcebergTableHandle, extra
         except Exception:  # noqa: BLE001 - malformed configured prefix grants nothing
             continue
     scoped = AuthorizedStorage(storage.backend, prefixes, max_download_bytes=storage.max_download_bytes)
-    handle.storage = scoped
+    handle.storage = scoped  # type: ignore[attr-defined]
     return scoped
 
 
 def open_handle(p: ConnectionProfile, resolve, ident: str, *, storage: AuthorizedStorage | None = None, catalog: CatalogPlugin | None = None,
-                catalog_label: str | None = None) -> tuple[IcebergTableHandle, AuthorizedStorage]:
+                catalog_label: str | None = None) -> tuple[Any, AuthorizedStorage]:
     handle, base_storage = _open_handle(p, resolve, ident, storage=storage, catalog=catalog)
     return handle, scope_to_table(base_storage, handle, p.allowed_prefixes)
 
 
 def _open_handle(p: ConnectionProfile, resolve, ident: str, *, storage: AuthorizedStorage | None = None, catalog: CatalogPlugin | None = None
-                 ) -> tuple[IcebergTableHandle, AuthorizedStorage]:
+                 ) -> tuple[Any, AuthorizedStorage]:
     """Open a table by catalog identifier (``ns.table``) or by storage location. Returns (handle, authorised storage)."""
     from otflens.services.connections import build_authorized_storage, build_catalog
 
@@ -84,29 +88,48 @@ def _open_handle(p: ConnectionProfile, resolve, ident: str, *, storage: Authoriz
             ) from exc
         det = reg.detect(storage, loc)
         if det is None:
-            raise NotFound(f"No supported open table format found at {loc}", hint="Expected an Iceberg table directory or a *.metadata.json path.")
+            raise NotFound(f"No supported open table format found at {loc}", hint="Expected an Iceberg table directory, a *.metadata.json path or a Delta table with a _delta_log directory.")
         fmt_plugin = reg.formats[det.format]
         if fmt_plugin.status != "supported":
             raise UnsupportedFeature(
                 f"{fmt_plugin.display_name} table detected at {loc}, but the {fmt_plugin.display_name} plugin is a contract-only extension in this build",
                 hint="Metadata mapping into the shared domain model exists (see docs/PLUGINS.md); exploration UI/API is not implemented for this format yet.")
         handle = fmt_plugin.load_table(storage, det.location, metadata_location=det.metadata_location, ident=det.location)
-        return handle, storage  # type: ignore[return-value]
+        return handle, storage
     cat = catalog or build_catalog(p, resolve, storage)
     if cat is None:
         raise ValidationFailed("This connection has no catalog; open the table by its storage location instead")
     entry = cat.resolve_table(ident)
+    if entry.format_hint and entry.format_hint != TableFormat.ICEBERG:
+        fmt_plugin = reg.formats[entry.format_hint]
+        if fmt_plugin.status != "supported" or not entry.table_location:
+            raise UnsupportedFeature(
+                f"{fmt_plugin.display_name} table detected in the catalog, but exploration is not implemented for this format yet",
+                hint="This format is not yet available through the table service; no table metadata was opened.",
+            )
+        location = normalize_uri(entry.table_location)
+        storage.allow(location)  # the catalog is the authority for where a registered table lives, as for Iceberg
+        return fmt_plugin.load_table(storage, location, ident=ident), storage
     if not entry.metadata_location:
         raise NotFound(f"Catalog returned no metadata location for {ident}")
     if not p.catalog_type == "filesystem":
         storage.allow(entry.metadata_location.rsplit("/metadata/", 1)[0] if "/metadata/" in entry.metadata_location else entry.metadata_location.rsplit("/", 1)[0])
     handle = plugin.load_table(storage, entry.metadata_location.rsplit("/metadata/", 1)[0], metadata_location=entry.metadata_location, ident=ident)
-    return handle, storage  # type: ignore[return-value]
+    return handle, storage
+
+
+def require_iceberg(handle: Any, feature: str = "This feature") -> None:
+    """Iceberg-only services (manifests, snapshots, Iceberg planners and reports) must not receive another format's handle."""
+    if handle.format != TableFormat.ICEBERG:
+        raise UnsupportedFeature(
+            f"{feature} is not available for {handle.format.value} tables",
+            hint="Use the Delta Explorer for Delta Lake tables." if handle.format == TableFormat.DELTA else None,
+        )
 
 
 @dataclass
 class CachedTable:
-    handle: IcebergTableHandle
+    handle: Any  # IcebergTableHandle | DeltaTableHandle
     storage: AuthorizedStorage
     profile: ConnectionProfile
     loaded_at: float = field(default_factory=time.time)
@@ -176,8 +199,33 @@ def latest_metadata_location(p: ConnectionProfile, resolve, ident: str, cached: 
     return cat.resolve_table(ident).metadata_location or ""
 
 
+def _delta_freshness(cached: CachedTable, ident: str) -> dict[str, Any]:
+    from otflens.formats.delta import latest_version
+
+    loaded = cached.handle.latest_version
+    latest = latest_version(cached.storage, cached.handle.location)
+    cached.last_checked_at = time.time()
+    stale = latest is not None and latest > loaded
+
+    def log_file(v: int | None) -> str | None:
+        return None if v is None else f"{cached.handle.location}/_delta_log/{v:020d}.json"
+
+    return {
+        "loaded_metadata_location": log_file(loaded), "latest_metadata_location": log_file(latest), "stale": stale,
+        "loaded_metadata_version": loaded, "latest_metadata_version": latest,
+        "table_loaded_at_ms": int(cached.loaded_at * 1000), "last_checked_at_ms": int(cached.last_checked_at * 1000),
+        "last_successful_refresh_at_ms": int(cached.last_refresh_ok_at * 1000), "cache_age_seconds": int(time.time() - cached.loaded_at),
+        "cache_ttl_seconds": get_settings().cache_ttl_seconds,
+        "catalog_refreshed_at_ms": int(cached.last_checked_at * 1000) if not is_location(ident) else None,
+        "current_metadata_file": f"{loaded:020d}.json",
+        "message": "A newer table version has been committed - refresh to load it." if stale else "Table log is current.",
+    }
+
+
 def freshness(conn_id: int, p: ConnectionProfile, resolve, ident: str) -> dict[str, Any]:
     cached = get_table(conn_id, p, resolve, ident)
+    if cached.handle.format == TableFormat.DELTA:
+        return _delta_freshness(cached, ident)
     latest = latest_metadata_location(p, resolve, ident, cached)
     cached.last_checked_at = time.time()
     loaded = cached.handle.md.metadata_location
@@ -198,6 +246,11 @@ def refresh(conn_id: int, p: ConnectionProfile, resolve, ident: str) -> dict[str
     from otflens import cache
 
     old = handle_cache.drop((conn_id, ident))
+    if old is not None and old.handle.format == TableFormat.DELTA:
+        item = get_table(conn_id, p, resolve, ident, force_reload=True)
+        item.last_refresh_ok_at = time.time()
+        return {"refreshed": True, "metadata_location": item.handle.table().metadata_location, "invalidated_cache_entries": 0,
+                "changed": old.handle.latest_version != item.handle.latest_version}
     invalidated = 0
     if old and old.handle.md.metadata_location:
         invalidated = cache.invalidate_metadata(old.handle.md.metadata_location)

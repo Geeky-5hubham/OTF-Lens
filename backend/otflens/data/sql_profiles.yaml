@@ -110,12 +110,42 @@ engines:
     quote: "double"
     table_ref: "{catalog}.{namespace}.{name}"
     versions:
-      - {id: "configure", note: "Add the release you operate and verified syntax to this file."}
+      - {id: "20.00.33.62 grammar", note: "Snapshot syntax is based on the supplied parser grammar; runtime support and release compatibility are not verified."}
     features:
       read_table:
         verified: false
         source: null
         sql: "SELECT TOP 100 * FROM {table};"
-        comment: "UNVERIFIED template: datalake/catalog qualification and OTF read syntax differ per Teradata release. Confirm against official documentation for your release."
-      # No snapshot/time-travel/branch/tag/metadata templates are shipped for Teradata: they are not verified.
+        comment: "Reads the current table, not a selected historical snapshot. Replace the datalake name with the one created in Teradata; confirm syntax for your release."
+      read_snapshot:
+        verified: false
+        source: null
+        sql: "SELECT TOP 100 * FROM {table} FOR SNAPSHOT AS OF '{snapshot_id}';"
+        comment: "Grammar-derived snapshot ID syntax; runtime support and release compatibility are not verified."
+      read_timestamp:
+        verified: false
+        source: null
+        sql: "SELECT TOP 100 * FROM {table} FOR SNAPSHOT AS OF TIMESTAMP '{timestamp}';"
+        comment: "Grammar-derived timestamp syntax. Timestamp is derived from table metadata in UTC; confirm session time-zone interpretation and runtime support."
+      metadata_snapshots:
+        verified: false
+        source: null
+        sql: "SELECT * FROM TD_SYSFNLIB.TD_SNAPSHOTS(ON {table}) AS m;"
+        comment: "Snapshot metadata operator from the supplied parser and function definitions; confirm runtime support and access privileges."
+      metadata_manifests:
+        verified: false
+        source: null
+        sql: "SELECT * FROM TD_SYSFNLIB.TD_MANIFESTS(ON {table}) AS m;"
+        comment: "Manifest metadata operator from the supplied parser and function definitions; confirm runtime support and access privileges."
+      metadata_history:
+        verified: false
+        source: null
+        sql: "SELECT * FROM TD_SYSFNLIB.TD_HISTORY(ON {table}) AS m;"
+        comment: "History metadata operator from the supplied parser and function definitions; confirm runtime support and access privileges."
+      metadata_partitions:
+        verified: false
+        source: null
+        sql: "SELECT * FROM TD_SYSFNLIB.TD_PARTITIONS(ON {table}) AS m;"
+        comment: "Partition metadata operator from the supplied parser and function definitions; confirm runtime support and access privileges."
+      # No branch/tag/data-file/ref templates are shipped without a confirmed syntax.
       # Add them here once confirmed, e.g.  read_snapshot: {verified: true, source: "<doc>", sql: "..."}

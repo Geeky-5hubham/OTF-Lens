@@ -47,9 +47,11 @@ function TableSql({ tableRef }: { tableRef: string }) {
   const [engine, setEngine] = React.useState('spark')
   const [refName, setRefName] = React.useState('')
   const [catalog, setCatalog] = React.useState('iceberg')
+  const [datalake, setDatalake] = React.useState('')
   const refs = overview.data?.table.refs ?? []
   const snapshotId = refName ? refs.find((r) => r.name === refName)?.version_id : (selected ?? undefined)
-  const q = useQuery({ queryKey: ['table', tableRef, 'sql', engine, snapshotId, catalog], queryFn: () => sqlApi.generate(tableRef, engine, { snapshot_id: snapshotId, catalog }), enabled: engines.isSuccess })
+  const sqlCatalog = engine === 'teradata' ? datalake.trim() : catalog.trim()
+  const q = useQuery({ queryKey: ['table', tableRef, 'sql', engine, snapshotId, sqlCatalog], queryFn: () => sqlApi.generate(tableRef, engine, { snapshot_id: snapshotId, catalog: sqlCatalog }), enabled: engines.isSuccess && !!sqlCatalog })
   const names = Object.keys(engines.data?.engines ?? {})
   return (
     <div className="space-y-4">
@@ -58,12 +60,16 @@ function TableSql({ tableRef }: { tableRef: string }) {
           <TabsList>{names.map((n) => <TabsTrigger key={n} value={n}>{e.engines[n].label}</TabsTrigger>)}</TabsList>
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <Field label="Branch / tag" htmlFor="sq-ref" className="w-56"><Select id="sq-ref" value={refName} onChange={(ev) => setRefName(ev.target.value)}><option value="">{selected ? `Selected snapshot (${selected})` : 'Current snapshot'}</option>{refs.map((r) => <option key={r.name} value={r.name}>{r.kind}: {r.name} ({r.version_id})</option>)}</Select></Field>
-            <Field label="Catalog name in SQL" htmlFor="sq-cat" className="w-48"><Input id="sq-cat" value={catalog} onChange={(ev) => setCatalog(ev.target.value || 'iceberg')} /></Field>
+            {engine === 'teradata' ? (
+              <Field label="Teradata datalake name" htmlFor="sq-datalake" hint="Use the name from CREATE DATALAKE; it is not the OTF Lens connection name." className="w-72"><Input id="sq-datalake" value={datalake} onChange={(ev) => setDatalake(ev.target.value)} placeholder="Enter your Teradata datalake" /></Field>
+            ) : (
+              <Field label="Catalog name in SQL" htmlFor="sq-cat" className="w-48"><Input id="sq-cat" value={catalog} onChange={(ev) => setCatalog(ev.target.value)} /></Field>
+            )}
           </div>
           {names.map((n) => (
             <TabsContent key={n} value={n} className="space-y-3">
               <p className="text-xs text-muted-foreground">Profiles v{e.profiles_version} ({e.source}). {e.engines[n].versions.map((v) => `${v.id}${v.note ? `: ${v.note}` : ''}`).join(' · ')}</p>
-              {n === engine && (q.isPending ? <LoadingBlock rows={4} /> : q.isError ? <ErrorPanel error={q.error} onRetry={() => void q.refetch()} /> : <SqlResultView r={q.data} />)}
+              {n === engine && (!sqlCatalog ? <p role="status" className="text-sm text-muted-foreground">Enter {engine === 'teradata' ? 'the Teradata datalake name' : 'a catalog name'} to generate SQL.</p> : q.isPending ? <LoadingBlock rows={4} /> : q.isError ? <ErrorPanel error={q.error} onRetry={() => void q.refetch()} /> : <SqlResultView r={q.data} />)}
             </TabsContent>
           ))}
         </Tabs>
@@ -75,7 +81,7 @@ function TableSql({ tableRef }: { tableRef: string }) {
 function SqlResultView({ r }: { r: SqlResult }) {
   return (
     <div className="space-y-3">
-      <p className="text-sm">Generated for <b>{r.table}</b> · snapshot <span className="font-mono">{r.snapshot_id ?? 'current'}</span> · engine {r.engine_label}. Statements are shown for you to copy — OTF Lens never executes them.</p>
+      <p className="text-sm">Generated for <b>{r.table}</b> · selected snapshot <span className="font-mono">{r.snapshot_id ?? 'current'}</span> · engine {r.engine_label}. A plain table read uses the current snapshot; only time-travel statements target the selected snapshot. OTF Lens never executes SQL.</p>
       {r.warnings.length > 0 && <ul role="note" className="list-disc rounded-md border border-warning/40 bg-warning/10 py-2 pl-7 pr-3 text-xs">{r.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
       <div className="space-y-3">{r.snippets.map((s, i) => <SnippetCard key={`${s.feature}-${i}`} s={s} />)}</div>
     </div>
@@ -104,9 +110,8 @@ function DdlGenerator() {
   const [release, setRelease] = React.useState('default')
   const [dl, setDl] = React.useState('')
   const [auth, setAuth] = React.useState('')
-  const [catAuth, setCatAuth] = React.useState('')
   const gen = useMutation({
-    mutationFn: () => teradataApi.ddl({ connection_id: Number(connId || conns.data?.[0]?.id), release, datalake_name: dl || undefined, authorization_name: auth || undefined, catalog_authorization_name: catAuth || undefined }),
+    mutationFn: () => teradataApi.ddl({ connection_id: Number(connId || conns.data?.[0]?.id), release, datalake_name: dl || undefined, authorization_name: auth || undefined }),
     onError: (e) => toastApiError(e, 'Could not generate DDL'),
   })
   return (
@@ -116,8 +121,7 @@ function DdlGenerator() {
           <Field label="Connection" htmlFor="dd-conn"><Select id="dd-conn" value={connId || (conns.data?.[0]?.id ?? '')} onChange={(e) => setConnId(e.target.value)}>{conns.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
           <Field label="Teradata release" htmlFor="dd-rel"><Select id="dd-rel" value={release} onChange={(e) => setRelease(e.target.value)}><option value="default">default (unverified templates)</option>{releases.data?.releases.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
           <Field label="Datalake name" htmlFor="dd-dl" hint="Optional; derived from the connection name"><Input id="dd-dl" value={dl} onChange={(e) => setDl(e.target.value)} /></Field>
-          <Field label="Storage authorization name" htmlFor="dd-auth"><Input id="dd-auth" value={auth} onChange={(e) => setAuth(e.target.value)} /></Field>
-          <Field label="Catalog authorization name" htmlFor="dd-cauth"><Input id="dd-cauth" value={catAuth} onChange={(e) => setCatAuth(e.target.value)} /></Field>
+          <Field label="Authorization name" htmlFor="dd-auth" hint="The generated DDL uses the same authorization for catalog and storage."><Input id="dd-auth" value={auth} onChange={(e) => setAuth(e.target.value)} /></Field>
           <div className="flex items-end"><Button type="submit" loading={gen.isPending} disabled={!conns.data?.length}>Generate preview</Button></div>
         </form>
       </Section>
